@@ -49,3 +49,6 @@ url = "2.5"
 [lints.clippy]
 unwrap_used = "warn"
 wildcard_enum_match_arm = "warn"
+
+[dev-dependencies]
+shlex = "2"

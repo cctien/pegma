@@ -559,6 +559,11 @@ fn incomplete_metadata_yields_a_provisional_title_id() {
     let ids = f.run(&["list", "--provisional", "--ids"]);
     success(&ids);
     assert_eq!(ids.stdout, b"random_features\n");
+    let status = f.run(&["status", "--offline"]);
+    success(&status);
+    let report = String::from_utf8(status.stdout).unwrap();
+    assert!(report.contains("pegma name random_features"));
+    assert!(report.contains("pegma mv <id>\n"), "{report}");
     let bib = f.run(&["bib", "random_features"]);
     success(&bib);
     assert!(String::from_utf8_lossy(&bib.stderr).contains("provisional IDs"));

@@ -159,7 +159,7 @@ impl Plan {
     }
     /// Carry out the plan; returns the new state of the shelf's code copies.
     pub fn apply(self, store: &Path, shelf: &Path) -> Result<BTreeMap<String, Entry>> {
-        // Copies made before they were read-only become so; this keeps their mtime.
+        // Restore read-only permissions without invalidating the cached modification time.
         for path in self.kept.keys() {
             protect(&shelf.join(path))?;
         }

@@ -370,7 +370,7 @@ fn pmlr_bibtex(html: &str) -> Result<String> {
         .context("PMLR BibTeX block is unterminated")?;
     Ok(html_text(&html[start..start + end]))
 }
-/// Signs in to OpenReview at most once per run, and only when needed.
+/// Share a lazily initialized OpenReview client across citation lookups.
 pub(crate) type Session = std::cell::OnceCell<Option<crate::openreview::Client>>;
 pub(crate) fn fetch(root: &Path, venue: &Venue, session: &Session) -> Result<Entry> {
     let body = match venue {

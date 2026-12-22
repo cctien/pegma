@@ -37,7 +37,7 @@ CI also runs `cargo package --locked` to verify that the packaged sources build.
 ### Concepts
 
 - A **collection** is a Git repository with a root `catalogue.yaml`, `papers/`, and `code/`.
-  Every command works on one, and it is one of two kinds (`store::Collection`):
+  `store::Collection` distinguishes stores from shelves.
 - The **store** holds everything the user has imported.
   Its code repositories are Git submodules, and it alone updates them.
   Any collection without `pegma.yaml` is a store.
@@ -57,22 +57,19 @@ and `catalogue::save` writes JSON-quoted flow YAML.
 
 `main.rs` parses the command line, then:
 
-1. Runs commands that need no catalogue: `store init/path` and `shelf create/build`.
-   Without a command, it runs `status --offline` in a store or shelf, and prints the help elsewhere.
-   The help lists commands under `GROUPS`, which a test keeps complete.
-2. Changes to the `-C` directory, if given, then resolves the `store::Collection` once:
-   the nearest `catalogue.yaml` at or above the current directory,
-   a shelf if it has `pegma.yaml` and a store otherwise.
-   When no collection encloses the invocation directory, `shelf::search` expands the user's ordered `shelf_paths` and finds the first local shelf.
-   Commands using this fallback run from that shelf, with the same relative-path semantics as `-C`.
-   `store::locate` applies the explicit override, collection, and user configuration in order.
+1. Applies `-C` and resolves an explicit `--store` relative to that directory.
+   When a command needs a collection and none encloses the invocation directory, `shelf::search` checks the configured `shelf_paths` in order.
+   A command using this fallback runs from the selected shelf.
+   Without a command, Pegma runs `status --offline` in a collection.
+   If no collection or shelf search is configured, it prints help.
+   If a configured search fails, it reports the paths it tried.
+2. Handles completion, store setup and lookup, and shelf creation and building before dispatching commands on an existing collection.
+   Both shelf setup commands prepare and commit a temporary shelf before placing it in the destination.
+   `store::locate` considers the explicit override, the collection, and the user configuration in order.
    With `--in-store`, commands run on the selected store.
-   `shelves`, `push`, and `pull` can fall back to the configured store without a local shelf.
-   Resolve relative `--store` arguments before changing into a discovered shelf.
-3. Handles shelf creation, building, renaming and removal, `include`, `exclude`, `refresh`, and `shelves`.
-   Membership changes lock the store before the local shelf, update its tracked definition, and commit the store
-   before refreshing the shelf.
-   Both setup commands prepare and commit a temporary shelf before placing it in the destination.
+   `shelves`, `push`, and `pull` can use the configured store without a local shelf.
+3. Handles shelf renaming and removal, membership edits, refresh, and synchronization.
+   Membership changes lock the store before the local shelf and commit the store before refreshing the shelf.
 4. Asks `effect` what the command does.
    It matches every command with no catch-all arm, so a new command does not compile until it picks one:
    - `Read` runs where invoked: a shelf's view, or the store.
@@ -91,13 +88,14 @@ Pull fast-forwards the store before rebuilding the selected shelves, and push pu
 
 ### Modules
 
-| Area                  | Modules                                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Catalogue and storage | `catalogue` (access, validation, flow YAML), `identity` (the identifiers that make a record one work), `git` (running commands, write lock), `documents` (arXiv identity, PDF names), `net` (curl downloads, PDF checks)                                                                                                                                                                            |
-| Papers                | `add`, `arxiv`, `attach` (add a source to a known paper), `openreview` (signed-in submissions and PDFs), `doi` (Crossref and doi.org), `books` (ISBNs, Open Library and Google Books), `web` (web pages: rendering, extraction, Markdown), `merge`, `update` (cached provider checks), `papers`, `source`, `html` (arXiv's HTML: fetching, Markdown), `rename`, `prune`, `bib`, `venues`, `scholar` |
-| Code                  | `repository` (GitHub imports as submodules), `submodule` (Git submodule operations), `code` (updates), `findcode` (suggestions)                                                                                                                                                                                                                                                                     |
-| Store and shelves     | `store` (location, `store init`, `Collection`), `shelf` (shelf manifests, views, refresh, include/exclude, building, and membership graphs), `shelf::definitions` (tracked selections and validation), `shelf::named` (shelves named with `--shelf` and `--new-shelf`), `shelf::graph` (offline membership projections), `mirror` (shelf code copies), `publish` (`commit` and `push`, checked)     |
-| Reading               | `list` (filters), `search` (grep), `term` (terminal width and colour), `show`, `locate` (naming papers by term; `where`; the JSON record), `reading` (`text`, a paper's best text), `tex` (reading TeX sources), `pdftext` (PDF text and its cache), `picker` (skim picker and `open`), `graph`, `status`, `check`, `complete` (shell completion)                                                   |
+| Area | Modules |
+| --- | --- |
+| Catalogue and storage | `catalogue`, `identity`, `documents`, `git`, `lfs`, `net` |
+| Import and metadata | `add`, `attach`, `arxiv`, `openreview`, `doi`, `dagstuhl`, `pmlr`, `books`, `web`, `scholar`, `venues` |
+| Paper files and records | `edit`, `infer_ids`, `merge`, `update`, `papers`, `source`, `html`, `rename`, `prune`, `bib`, `citations` |
+| Code | `repository`, `submodule`, `code`, `findcode` |
+| Store and shelves | `store`, `shelf`, `shelf::definitions`, `shelf::named`, `shelf::graph`, `shelf::search`, `mirror`, `maintenance`, `publish` |
+| Reading and navigation | `list`, `search`, `term`, `show`, `locate`, `urls`, `reading`, `tex`, `pdftext`, `picker`, `graph`, `status`, `check`, `complete` |
 
 Every module starts with a `//!` comment saying what it is responsible for.
 
@@ -121,7 +119,7 @@ Every module starts with a `//!` comment saying what it is responsible for.
    and otherwise commits nothing and says so.
    Code imports also commit within the command, and need a clean tree
    (`git::clean` ignores untracked files inside submodules).
-   Before committing, `git::track_large` puts files of 50 MB or more into Git LFS.
+   Before committing, `git::track_large` puts files of 50 MiB or more into Git LFS.
    In a shelf, `shelf::ShelfCommit` commits only the files Pegma writes there, by path (`git::commit_paths`),
    and only those that were clean before the command.
    Pegma pushes only in `pegma push` (`publish`), after checking,
@@ -130,7 +128,8 @@ Every module starts with a `//!` comment saying what it is responsible for.
    which marks it with the `Committed-by: pegma` trailer that `push` looks for, and sets `PEGMA` in its environment,
    which its Git hooks (`publish::guard`) let through.
 5. **Preview file changes.**
-   Commands that download, move, delete, or commit files have `--dry-run`, which prints the plan and changes nothing.
+   Offer `--dry-run` for downloads, moves, deletions, and commits.
+   A preview leaves collection files and commits unchanged, though provider checks can update the private cache described below.
    Catalogue-only edits (`link`, `relate`, `edit`) instead validate before saving.
 6. **Network access is explicit.**
    HTTPS goes through `net::curl` with Pegma's user agent, and secrets (such as OpenReview's password and token)
@@ -209,6 +208,9 @@ which drive the built binary:
 | `commands.rs`           | venues, the citation graph, status, open targets, catalogue edits                            |
 | `rename.rs`, `prune.rs` | PDF renaming and pruning                                                                     |
 | `store.rs`              | the store, overlapping shelves, refresh, citation exports, adding from a shelf, code updates |
+
+The unit tests in `src/main.rs` check that the help groups cover all commands and that Clap accepts the README command examples.
+The examples are parsed without running them.
 
 The integration tests run offline in temporary repositories.
 

@@ -1,6 +1,5 @@
-//! Naming a paper by a term, and what of it `where` prints and `open` opens.
-//! `show`, `where` and `open` share the term rules; `where` and `open` share the
-//! flags that pick what: PDFs or code, locally or on the web.
+//! Resolve a search term to a paper for `show`, `where`, and `open`.
+//! The latter two commands share options for selecting files and web links.
 use crate::{documents, map, picker, seq, text};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;

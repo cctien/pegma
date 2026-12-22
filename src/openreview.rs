@@ -1,7 +1,5 @@
-//! OpenReview submissions and their PDFs. OpenReview answers anonymous scripted
-//! requests with a browser challenge, so every request signs in with
-//! OPENREVIEW_USERNAME and OPENREVIEW_PASSWORD from the environment. Venues from
-//! about 2023 on are in the current API; older ones only in the previous API.
+//! Fetch OpenReview submissions, revision metadata, and PDFs.
+//! Each client caches separate login tokens for the current and legacy APIs.
 use crate::net::{config_quote, curl_secret};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};

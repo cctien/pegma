@@ -64,7 +64,7 @@ pub fn local(root: &Path, c: &Value) -> Result<String> {
         &mut out,
         "Provisional IDs, to keep or rename",
         &provisional,
-        "pegma name {ids}, or pegma mv <id> <new-id>",
+        "pegma name {ids}, or correct the metadata and run pegma mv <id>",
         Some("pegma list --provisional"),
     );
     line(

@@ -17,7 +17,7 @@ To work on Pegma itself, see the [developer guide](development.md).
 Pegma targets Linux.
 Install stable Rust and configure your Git name and email so Pegma can commit changes to your collection.
 Pegma uses Git for storage, curl for downloads, and Poppler's `pdfinfo` and `pdftotext` for PDF validation and search.
-Git LFS handles files of 50 MB or more.
+Git LFS handles files of 50 MiB or more.
 Opening papers uses `xdg-open`, and Chromium or Google Chrome can render web pages before import.
 
 From a source checkout, run the following command.
@@ -26,7 +26,7 @@ From a source checkout, run the following command.
 cargo install --locked --path .
 ```
 
-Once 0.1.0 is available on crates.io, you can install it with `cargo install --locked pegma`.
+To install a published release from crates.io, run `cargo install --locked pegma`.
 
 ## Start a collection
 
@@ -103,7 +103,7 @@ pegma -C ../graph-study check
 pegma -C ../graph-study where dothash
 pegma -C ../graph-study open dothash
 pegma -C ../graph-study code --dry-run
-pegma -C ../graph-study papers --dry-run
+pegma -C ../graph-study update-papers --dry-run
 ```
 
 `where` prints where a paper and its code are, and `open` opens its PDF
@@ -247,7 +247,7 @@ so a shelf costs almost no space.
 A `.ignore` file keeps them visible to ripgrep and tools built on it.
 
 Every read-only command works on the shelf's view.
-Commands that change papers or metadata (`add`, `attach`, `papers`, `sources`, `venues`, `bib --upgrade`, `link`,
+Commands that change papers or metadata (`add`, `attach`, `update-papers`, `sources`, `venues`, `bib --upgrade`, `link`,
 `relate`, `edit`, `mv`, `rm`, `rename-pdfs`, `prune-pdfs`, `graph --relate`, and `code`) act on the store,
 then refresh the shelf.
 
@@ -259,10 +259,9 @@ so your own edits are never swept into its commits.
 It commits what it writes in a shelf the same way:
 the shelf's `catalogue.yaml`, `pegma.yaml`, `.gitignore`, and `.ignore`, provided those files were clean before the command.
 Use `pegma commit` for your own shelf files.
-A shelf that follows a rename made elsewhere on this machine is committed too.
+Pegma also commits shelf manifest changes when it renames a registered local shelf.
 `status`, `check`, and `refresh` in a shelf report uncommitted store changes.
-Files of 50 MB or more, such as scanned books, are stored with [Git LFS](https://git-lfs.com) when Pegma commits them,
-since GitHub refuses files over 100 MB.
+Pegma uses [Git LFS](https://git-lfs.com) when it commits files of 50 MiB or more, such as scanned books.
 Without git-lfs installed, Pegma leaves them uncommitted and prints the commands to finish.
 `check` warns about large files outside Git LFS.
 A directory with `catalogue.yaml` is a shelf if it also has `pegma.yaml`, and a store otherwise.
@@ -324,9 +323,10 @@ The slug comes from the title's short name before a colon when present, or its f
 Methods are independent lookup names.
 A title gives a name when the text before its colon is one to three words, each starting with a capital or a digit,
 such as `LeanDojo:` or `Labeling Trick:`, but not a word that titles a kind of paper, such as `Position:` or `Survey:`.
-Each part is spelt the same way: lowercase, accents dropped, whitespace as `_`, and other characters left out,
-so a title beginning with `SUREL+:` gives `…_surel+`.
-A paper with no author is named by its name alone.
+Pegma lowercases the name, folds accents, and replaces whitespace with underscores.
+It keeps ASCII letters, digits, underscores, hyphens, plus signs, and periods.
+For example, a title beginning with `SUREL+:` gives `…_surel+`.
+If the first author has no usable family name, the slug alone becomes the ID.
 
 An ID inferred with no usable first author or year is **provisional** (`provisional: true`).
 If the inferred ID belongs to another work, Pegma stops and identifies the conflicting entry.
@@ -386,8 +386,8 @@ as its [terms of use](https://info.arxiv.org/help/api/tou.html) ask.
 ## Import from OpenReview
 
 ```sh
-pegma add https://openreview.net/forum?id=m1oqEOAozQU --method BUDDY --method ELPH
-pegma add https://openreview.net/pdf?id=sNFLN3itAd --method NCN --dry-run
+pegma add 'https://openreview.net/forum?id=m1oqEOAozQU' --method BUDDY --method ELPH
+pegma add 'https://openreview.net/pdf?id=sNFLN3itAd' --method NCN --dry-run
 ```
 
 `add` also takes OpenReview forum or PDF links, for papers that are not on arXiv.
@@ -399,7 +399,8 @@ OpenReview's citation, keyed by the catalogue ID;
 the abstract in the catalogue record;
 and the page as `sources.openreview`.
 `--method` and `--related` work as for arXiv.
-There is no TeX source, and arXiv-only commands (`papers`, `sources`, revision checks) skip these papers.
+Use `pegma update-papers` to check for revised OpenReview PDFs.
+Only papers with an arXiv PDF can get TeX sources or arXiv HTML through `pegma sources`.
 
 A paper already in the collection, by its OpenReview page or by title, is not added again,
 and for a paper added from arXiv, `add` suggests `pegma attach <id> <openreview-url>` for its published PDF instead.
@@ -488,7 +489,7 @@ A URL given alone that names no paper, book, code, PDF, or `.bib` file is one:
 ```sh
 pegma add https://lilianweng.github.io/posts/2023-06-23-agent/
 pegma add https://karpathy.github.io/2015/05/21/rnn-effectiveness/ --author "Andrej Karpathy"
-pegma add <url> --no-save              # the record and citation, without the article
+pegma add https://example.org/article --no-save              # the record and citation, without the article
 ```
 
 A URL on a paper site (arXiv, OpenReview, doi.org, proceedings and publisher sites, GitHub)
@@ -536,7 +537,7 @@ Use `pegma method add <id> <name>` to add methods to an existing work.
 ## Import a paper with its versions and code
 
 ```sh
-pegma add https://arxiv.org/abs/2302.00890 https://openreview.net/forum?id=sNFLN3itAd \
+pegma add https://arxiv.org/abs/2302.00890 'https://openreview.net/forum?id=sNFLN3itAd' \
   https://github.com/GraphPKU/NeuralCommonNeighbor --method NCN --role official
 pegma add https://github.com/Barcavin/efficient-node-labelling https://arxiv.org/abs/2309.00976 --method MPLP
 ```
@@ -621,7 +622,7 @@ New links default to `reference`.
 Attaching an already registered repository uses its existing checkout, regardless of URL form or casing.
 An explicit `--role` can change the role of a previous link.
 
-Code imports and relationship changes require a clean Git working tree with `catalogue.yaml` at the repository root
+GitHub imports and attachments that change the store require a clean Git working tree with `catalogue.yaml` at the repository root
 and a configured Git author identity.
 Pegma adds the submodule and the catalogue entry in one commit,
 and if any step fails, it resets the collection to where it started and removes the clone.
@@ -939,7 +940,7 @@ pegma completion bash > ~/.local/share/bash-completion/completions/pegma
 pegma completion zsh > ~/.local/share/zsh/completions/pegma.zsh  # source it after compinit
 ```
 
-IDs come from the store or shelf containing the current directory.
+Completion looks for a collection in the current directory or its ancestors, then checks the configured `shelf_paths`.
 
 ## Update paper PDFs
 
@@ -1005,8 +1006,8 @@ A GitHub URL links a repository as an implementation. Pegma imports it as a subm
 
 ```sh
 pegma attach grit https://proceedings.mlr.press/v202/ma23c.html --version "ICML 2023"
-pegma attach subgraph-sketching https://openreview.net/forum?id=m1oqEOAozQU
-pegma attach pencil ~/Downloads/17249_Plain_Transformers.pdf --version "ICML 2026" --page https://openreview.net/forum?id=...
+pegma attach subgraph-sketching 'https://openreview.net/forum?id=m1oqEOAozQU'
+pegma attach pencil ~/Downloads/17249_Plain_Transformers.pdf --version "ICML 2026" --page 'https://openreview.net/forum?id=...'
 pegma attach spse https://example.org/paper.pdf --version "ICML 2025" --dry-run
 ```
 
@@ -1024,19 +1025,10 @@ Document attachments allow uncommitted changes. Code attachments require a clean
 
 ### OpenReview
 
-OpenReview answers anonymous scripted requests with a browser challenge, so Pegma signs in with an OpenReview account,
-from `OPENREVIEW_USERNAME` (the account's email address) and `OPENREVIEW_PASSWORD` in the environment.
-Keep them in a secret manager rather than a plain file,
-for example with [fnox](https://github.com/jdx/fnox):
-
-```sh
-fnox set OPENREVIEW_USERNAME
-fnox set OPENREVIEW_PASSWORD
-fnox exec -- pegma attach subgraph-sketching https://openreview.net/forum?id=m1oqEOAozQU
-```
-
-Pegma signs in once per command, passes the password and session token to curl on its standard input (never
-as arguments), and stores neither.
+Pegma reads `OPENREVIEW_USERNAME` (the account email) and `OPENREVIEW_PASSWORD` from the environment.
+Use a secret manager to supply both variables to the command.
+Pegma authenticates separately with the current and legacy APIs as needed.
+It passes credentials and session tokens to curl on standard input and keeps the tokens in memory for reuse.
 Without credentials, save the PDF from a browser and attach the file with `--page <openreview-url>`.
 
 ## Citations
@@ -1047,7 +1039,7 @@ pegma bib grit spse
 pegma bib --upgrade --dry-run
 pegma bib --upgrade grass spse
 pegma bib --upgrade pencil --from https://doi.org/10.xxxx/yyyy
-pegma bib --upgrade lrgb-gap --from https://openreview.net/forum?id=Nm0WX86sKv
+pegma bib --upgrade lrgb-gap --from 'https://openreview.net/forum?id=Nm0WX86sKv'
 ```
 
 `bib` exports one preferred citation per selected paper (all by default) and fails if two entries share a cite key.
@@ -1199,7 +1191,7 @@ Attention Is All You Need - preprint - arXiv 1706.03762v7.pdf
 Attention Is All You Need - published - NeurIPS 2017.pdf
 ```
 
-`add` and `papers` name preprints this way, and `attach` names published PDFs.
+`add` and `update-papers` name preprints this way, and `attach` names published PDFs.
 Sorted by name, a paper's copies group by kind.
 The venue is a short label such as `ICML 2023` or `GRaM Workshop at ICML 2024`, recorded as the document's `venue`.
 Paper directory IDs stay stable.

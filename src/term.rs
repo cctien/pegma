@@ -9,7 +9,7 @@ pub const MATCH: &str = "\x1b[1;31m";
 pub const RESET: &str = "\x1b[0m";
 
 /// Where lines are printed: `width` is set only for a terminal, and `color`
-/// only for a terminal without `NO_COLOR`.
+/// only for a terminal where `NO_COLOR` is unset or empty.
 #[derive(Clone, Copy, Default)]
 pub struct Layout {
     pub width: Option<usize>,

@@ -1,3 +1,4 @@
+//! Select papers and documents with skim and open the chosen files or URLs.
 use super::{
     local,
     locate::{self, Target, What},
@@ -168,7 +169,6 @@ fn opening_in(config: &str) -> Result<Opening> {
     }
 }
 
-// Pass the argument as one value, without invoking a shell.
 fn xdg_open(arg: &std::ffi::OsStr) -> Result<()> {
     let status = Command::new("xdg-open")
         .arg(arg)
@@ -178,8 +178,8 @@ fn xdg_open(arg: &std::ffi::OsStr) -> Result<()> {
     Ok(())
 }
 
-/// Choose a paper, among `only` if given: an exact ID skips the picker, anything
-/// else starts it.
+/// An exact catalogue ID bypasses the picker.
+/// `only` restricts the candidates displayed in the picker.
 pub(crate) fn choose_paper(
     catalogue: &Value,
     only: Option<&[String]>,
@@ -235,7 +235,7 @@ pub fn web_url(paper: &Value) -> Option<String> {
         .find_map(|(_, v)| v.as_str().map(str::to_owned))
 }
 
-/// A browsable URL for a Git remote, e.g. git@github.com:o/r.git → https://github.com/o/r.
+/// Convert a GitHub SSH remote such as `git@github.com:o/r.git` to <https://github.com/o/r>.
 pub fn browse_url(remote: &str) -> String {
     let url = remote
         .strip_prefix("git@github.com:")

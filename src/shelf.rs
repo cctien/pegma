@@ -1,14 +1,8 @@
-//! A shelf is a local Git repository whose papers and code are a selection from the store.
-//!
-//! The store keeps selections in `shelves/<id>.yaml`; a local shelf references its ID
-//! in `pegma.yaml`. `pegma refresh` writes the
-//! matching subset of the store catalogue to the shelf's `catalogue.yaml`, and copies
-//! paper files and the store's code checkouts (reflinked where the filesystem allows).
-//! Copies only follow the store: nothing flows from a shelf back to it. Copies are
-//! read-only, so editors and tools refuse to change them by mistake, and a refresh
-//! refuses to copy files the store has not committed, so a mistake made in the store
-//! does not spread to its shelves. A shelf's own files live
-//! outside the copied paths.
+//! A shelf is a local Git repository that displays a selection from the store.
+//! Its `pegma.yaml` names a definition in the store's `shelves/<id>.yaml`.
+//! Refresh generates the local catalogue and read-only copies of committed files.
+//! Membership edits change the store definition directly.
+//! Refresh never copies local edits back to the store.
 use crate::{
     counted, flow, map, mirror, picker, run, seq,
     store::{load, locate, read_optional, relative, write},
@@ -623,7 +617,7 @@ impl RefreshPlan {
                 Step::Drop(path) => remove_file(&shelf.root, &path)?,
             }
         }
-        // Copies made before they were read-only become so.
+        // Even an unchanged file may have had its write permission restored locally.
         for path in synced_files.keys() {
             protect(&shelf.root.join(path))?;
         }

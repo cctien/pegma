@@ -113,8 +113,7 @@ pub fn resolve(url: &str) -> Result<Plan> {
         && path.ends_with(".html")
         && let Some(bib::Venue::Pmlr(page)) = bib::Venue::parse(url)
     {
-        // PMLR now hosts some PDFs elsewhere (including GitHub). Read the
-        // landing page at attachment time rather than guessing a layout.
+        // A PMLR landing page can link to a PDF on a different host.
         return Ok(Plan {
             pdf: None,
             page: Some(page),

@@ -81,7 +81,7 @@ Its saved article is a document, `papers/<id>/page.md`, with `source` and `downl
 and its citation is a biblatex `@online` entry.
 
 An optional paper `venue` string, such as `ICML 2023`, names the published version.
-`pegma venues` records DBLP-confirmed labels and `pegma attach` uses it as the default version label.
+`pegma venues` records labels confirmed by OpenReview or DBLP and `pegma attach` uses it as the default version label.
 
 `provisional: true` marks an ID inferred with no usable first author or year.
 It is `true` or absent, and `pegma mv` and `pegma name` remove it
@@ -91,8 +91,8 @@ A record's identifiers decide which work it is:
 the arXiv ID, DOI, OpenReview forum, or Google Books volume its source URLs name (an arXiv DOI, `10.48550/arXiv.<id>`,
 is its arXiv ID), and a book's `isbn`.
 Sources under keys starting with `code`, such as `code_archive`, name code and are left out.
-No two records may hold one identifier, so Pegma refuses to save a catalogue that would,
-and `pegma check` reports such a pair, which `pegma merge` makes one.
+Pegma refuses to introduce a duplicate identifier when saving the catalogue.
+If a Git merge has already introduced a duplicate, `pegma check` reports it and `pegma merge` can combine the records.
 
 Paper sources containing an arXiv or OpenReview record enable version checks.
 Source keys are free-form, but Pegma writes `arxiv`, `proceedings` (NeurIPS, ICLR, and PMLR pages), `openreview`,
@@ -110,14 +110,11 @@ The store holds content, bibliographic metadata, and shelf definitions.
 then warns about duplicate papers, citation problems, and stray files.
 Prefer `pegma link`, `relate`, `edit`, `mv`, and `rm` over hand edits,
 since they validate before saving and keep IDs, paths, and links consistent.
-Code and PDF updates require a clean collection working tree,
-whereas `pegma add` allows uncommitted changes and writes only a new paper entry and files, unless it imports code,
-which needs a clean tree.
-`pegma attach` can add a PDF and its document record with uncommitted changes. GitHub attachments require a clean store when changing the collection.
+Use a clean store for code imports, GitHub attachments that change the collection, and code or PDF updates.
+Paper imports and document attachments allow uncommitted changes when they do not import code.
 The store commits each change (see the [user guide](README.md#store-and-shelves)),
 unless it had uncommitted changes already.
-`pegma sources` also allows uncommitted changes while adding only missing source bundles
-to existing arXiv PDF entries.
+`pegma sources` also allows uncommitted changes when adding missing TeX bundles and arXiv HTML to existing PDF entries.
 All mutating commands coordinate through an advisory lock in Git's private directory.
 
 ## Code import relationships
@@ -168,7 +165,7 @@ See [Store and shelves](README.md#store-and-shelves) for building a local shelf.
 
 The shelf's `references.bib` is a Git-ignored export of the selected papers' preferred citations.
 Pegma identifies its own export by the first-line comment and writes updates atomically.
-A shelf's `path`s hold copies.
+Paths in a shelf catalogue refer to local copies.
 For example, `code/<id>` is a copy of the store's submodule checkout, not a submodule.
 Pegma keeps the state of the last refresh in Git's private directory (`pegma/view.json`):
 paper file hashes, and each code file's store blob, size, and modification time.

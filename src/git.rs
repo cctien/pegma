@@ -29,7 +29,7 @@ pub(crate) fn stream(root: &Path, args: &[&str]) -> Result<()> {
 }
 
 /// Uncommitted changes, one `git status --porcelain` line each. Build artifacts
-/// such as __pycache__ inside code submodules do not count.
+/// such as `__pycache__` inside code submodules do not count.
 pub(crate) fn changes(root: &Path) -> Result<Vec<String>> {
     Ok(run(
         root,
@@ -63,8 +63,7 @@ pub(crate) fn upstream_ahead(root: &Path) -> Result<bool> {
             .trim()
             .is_empty())
 }
-/// Files this large go to Git LFS: GitHub refuses files over 100 MB, and warns
-/// about those over 50 MB.
+/// Minimum file size in bytes for automatic Git LFS tracking.
 pub(crate) const LARGE: u64 = 50 * 1024 * 1024;
 
 /// Files of at least LARGE bytes that Git LFS does not store: all of them, or

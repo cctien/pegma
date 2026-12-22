@@ -1,3 +1,4 @@
+//! Parse commands, resolve the active collection, and coordinate store changes and shelf refreshes.
 use anyhow::{Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use clap_complete::{ArgValueCandidates, CompleteEnv, env::Shells};
@@ -88,7 +89,7 @@ struct Cli {
     /// Act on the whole store instead of the current shelf.
     #[arg(long, global = true, help_heading = "Global options")]
     in_store: bool,
-    /// Omitted in a store or shelf, `status --offline`.
+    /// With no command, show offline status in a collection or help outside one.
     #[command(subcommand)]
     action: Option<Action>,
 }
@@ -419,7 +420,7 @@ enum Action {
         #[arg(add = ArgValueCandidates::new(complete::papers))]
         paper: String,
     },
-    /// Rename a paper ID, moving its directory and updating catalogue paths.
+    /// Recompute a paper's ID from its metadata and update its directory and catalogue paths.
     Mv {
         /// The paper's ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -1486,6 +1487,18 @@ fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn readme_examples_match_the_cli() {
+        let readme = include_str!("../README.md").replace("\\\n", " ");
+        for line in readme.lines().filter(|line| line.starts_with("pegma ")) {
+            let words = shlex::split(line).unwrap_or_else(|| panic!("Unbalanced quotes in {line}"));
+            let args = words
+                .iter()
+                .take_while(|word| !matches!(word.as_str(), "|" | ">"));
+            Cli::try_parse_from(args).unwrap_or_else(|error| panic!("{line}\n{error}"));
+        }
+    }
+
     #[test]
     fn the_help_groups_every_command_once() {
         let mut cmd = Cli::command();

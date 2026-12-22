@@ -189,7 +189,7 @@ pub fn warnings(root: &Path, c: &Value) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for (path, size) in crate::git::large_outside_lfs(root, false)? {
         out.push(format!(
-            "{path} is {} MB and not in Git LFS; GitHub refuses files over 100 MB",
+            "{path} is {} MiB and not in Git LFS",
             size / (1024 * 1024)
         ));
     }
@@ -202,6 +202,23 @@ pub fn warnings(root: &Path, c: &Value) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn large_file_warning_reports_binary_units_at_the_tracking_threshold() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::submodule::tests::init(dir.path());
+        fs::File::create(dir.path().join("book.pdf"))
+            .unwrap()
+            .set_len(crate::git::LARGE)
+            .unwrap();
+        let catalogue: Value = serde_yaml::from_str("{papers: {}, repositories: {}}").unwrap();
+        let report = warnings(dir.path(), &catalogue).unwrap();
+        assert!(
+            report
+                .iter()
+                .any(|line| line == "book.pdf is 50 MiB and not in Git LFS")
+        );
+    }
+
     #[test]
     fn likely_duplicates_by_identity_and_title() {
         let c: Value = serde_yaml::from_str(
