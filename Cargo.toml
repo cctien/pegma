@@ -1,0 +1,51 @@
+[package]
+name = "pegma"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Manage research papers and their reference code in Git, with local collections for each project"
+repository = "https://github.com/cctien/pegma"
+readme = "README.md"
+keywords = ["papers", "bibliography", "research", "git", "cli"]
+categories = ["command-line-utilities", "science"]
+include = [
+    "/src/**",
+    "/tests/**",
+    "/Cargo.lock",
+    "/clippy.toml",
+    "/README.md",
+    "/catalogue.md",
+    "/development.md",
+    "/LICENSE",
+]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+clap_complete = { version = "4.6", features = ["unstable-dynamic"] }
+dom_query = "0.30"
+dom_smoothie = "0.20.0"
+flate2 = "1.1.11"
+htmd = "0.8.1"
+reflink-copy = "0.1.34"
+regex = "1.13.2"
+roxmltree = "0.21"
+rustix = { version = "1", features = ["fs"] }
+scraper = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
+sha2 = "0.11.3"
+skim = { version = "5.9", default-features = false }
+strsim = "0.11.1"
+tar = "0.4.47"
+tempfile = "3"
+terminal_size = "0.4.4"
+time = { version = "0.3", features = ["parsing"] }
+toml = { version = "1.2.3", default-features = false, features = ["display", "parse", "serde"] }
+unicode-normalization = "0.1.26"
+url = "2.5"
+
+[lints.clippy]
+unwrap_used = "warn"
+wildcard_enum_match_arm = "warn"

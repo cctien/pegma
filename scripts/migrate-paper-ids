@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    printf '%s\n' 'Usage: migrate-paper-ids [--apply] STORE PLAN.tsv' >&2
+    exit 2
+}
+
+apply=false
+if [[ ${1:-} == --apply ]]; then
+    apply=true
+    shift
+fi
+[[ $# == 2 ]] || usage
+store=$1
+plan=$2
+pegma=${PEGMA_BIN:-pegma}
+
+if [[ $apply == false ]]; then
+    preview=$(mktemp -- "${plan}.XXXXXXXX")
+    trap 'rm -f -- "$preview"' EXIT
+    "$pegma" -C "$store" --store . --in-store infer-ids > "$preview"
+    mv -- "$preview" "$plan"
+    exit
+fi
+
+current=$(mktemp)
+trap 'rm -f -- "$current"' EXIT
+"$pegma" -C "$store" --store . --in-store infer-ids > "$current"
+if ! cmp -s -- "$plan" "$current"; then
+    printf '%s\n' 'The plan differs from the current bookstore. Generate and review a fresh plan.' >&2
+    exit 1
+fi
+
+clean_store() {
+    local changes
+    changes=$(git -C "$store" --no-optional-locks status --porcelain --ignore-submodules=untracked) || return
+    [[ -z $changes ]]
+}
+
+if ! clean_store; then
+    printf '%s\n' 'Review and commit bookstore changes before applying the plan.' >&2
+    exit 1
+fi
+
+failed=0
+while IFS= read -r row; do
+    IFS=$'\x1f' read -r status old new detail <<< "${row//$'\t'/$'\x1f'}"
+    case "$status" in
+        rename)
+            if ! "$pegma" -C "$store" --store . --in-store mv "$old" </dev/null; then
+                printf 'Failed\t%s\t%s\n' "$old" "$new" >&2
+                failed=1
+            fi
+            if ! clean_store; then
+                printf 'Stopped with uncommitted changes after %s. Generate a fresh plan before resuming.\n' "$old" >&2
+                exit 1
+            fi
+            ;;
+        review) printf 'Review\t%s\t%s\t%s\n' "$old" "$new" "$detail" >&2 ;;
+    esac
+done < "$current"
+exit "$failed"

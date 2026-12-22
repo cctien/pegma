@@ -1,0 +1,13 @@
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+<entry>
+<id>http://arxiv.org/abs/2305.17310v2</id>
+<title> A &amp; B:
+  {Random} $Features$ </title>
+<summary>An abstract with Unicode: café, and a &lt; b.</summary>
+<author><name>Alice Example</name></author><author><name>Pere Vergés</name></author>
+<published>2023-05-27T00:05:39Z</published><updated>2024-06-01T00:00:00Z</updated>
+<arxiv:primary_category term="cs.LG"/><category term="cs.LG"/><category term="cs.SI"/>
+<arxiv:doi>10.1234/a_b</arxiv:doi><arxiv:journal_ref>A Journal 42 (2024)</arxiv:journal_ref>
+<arxiv:comment>KDD 2023. Code: https://github.com/example/random-features</arxiv:comment>
+</entry>
+</feed>

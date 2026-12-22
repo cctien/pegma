@@ -1,0 +1,22 @@
+[tools]
+rust = "stable"
+
+[tasks.format]
+description = "Format Rust sources and tests"
+run = "cargo fmt --all"
+
+[tasks.lint]
+description = "Check formatting and lint every target"
+run = ["cargo fmt --all --check", "cargo clippy --locked --all-targets -- -D warnings"]
+
+[tasks.test]
+description = "Run unit and integration tests"
+run = "cargo test --locked"
+
+[tasks.install]
+description = "Install Pegma from this checkout"
+run = "cargo install --locked --path ."
+
+[tasks.upgrade]
+description = "Update Cargo.lock within the dependency requirements in Cargo.toml"
+run = "cargo update"

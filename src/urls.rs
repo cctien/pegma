@@ -1,0 +1,196 @@
+//! Browser links for one catalogue work and its directly associated code.
+use crate::{
+    arxiv, attach, documents, doi, map, openreview, picker, repository::Repository, seq, text,
+};
+use anyhow::{Context, Result};
+use serde::Serialize;
+use serde_yaml::Value;
+use std::{collections::BTreeSet, io::Write};
+use url::Url;
+
+#[derive(Serialize)]
+struct Link {
+    label: String,
+    url: String,
+}
+
+fn web_url(raw: &str) -> Option<Url> {
+    let parsed = Url::parse(raw.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return None;
+    }
+    Some(parsed)
+}
+
+fn arxiv_link(reference: &arxiv::Reference) -> Link {
+    Link {
+        label: "arXiv".into(),
+        url: reference.url(),
+    }
+}
+
+fn paper_link(raw: &str, label: &str) -> Option<Link> {
+    let url = web_url(raw)?;
+    if let Ok(reference) = arxiv::Reference::parse(url.as_str()) {
+        return Some(arxiv_link(&reference));
+    }
+    if let Some(id) = doi::parse(url.as_str().split(['?', '#']).next()?) {
+        if let Some(id) = doi::arxiv_id(&id) {
+            return Some(arxiv_link(&arxiv::Reference { id, version: None }));
+        }
+        return Some(Link {
+            label: label.into(),
+            url: doi::url(&id),
+        });
+    }
+    if let Some(id) = openreview::forum_id(url.as_str()) {
+        return Some(Link {
+            label: "OpenReview".into(),
+            url: openreview::forum_url(&id),
+        });
+    }
+    if attach::source_kind(url.as_str()) == "proceedings"
+        && let Ok(proceedings) = attach::resolve(url.as_str())
+        && let Some(page) = proceedings.page
+    {
+        return Some(Link {
+            label: proceedings.version.unwrap_or_else(|| label.into()),
+            url: page,
+        });
+    }
+    Some(Link {
+        label: label.into(),
+        url: url.into(),
+    })
+}
+
+fn source_label(kind: &str) -> &str {
+    match kind {
+        "proceedings" => "Proceedings",
+        "published_version" | "doi" => "Published version",
+        "web" => "Web page",
+        "project" | "project_page" => "Project",
+        "code_archive" => "Code archive",
+        "paper_record" => "Paper record",
+        _ => "Source",
+    }
+}
+
+fn link_key(url: &str) -> String {
+    Repository::parse(url).map_or_else(|_| url.to_owned(), |repo| repo.identity().to_owned())
+}
+
+fn links(catalogue: &Value, paper: &Value) -> Result<Vec<Link>> {
+    let mut links = Vec::new();
+    let mut seen = BTreeSet::new();
+    // A recorded landing page represents its PDF download as well.
+    for document in seq(&paper["documents"])? {
+        let fallback = if documents::is_web(paper) {
+            "Web page"
+        } else {
+            "PDF"
+        };
+        let label = document["venue"].as_str().unwrap_or(fallback);
+        let download = document["source"]
+            .as_str()
+            .and_then(|raw| paper_link(raw, label));
+        let landing = document["landing_page"]
+            .as_str()
+            .and_then(|raw| paper_link(raw, label));
+        let download_key = download.as_ref().map(|link| link_key(&link.url));
+        let link = documents::arxiv(paper, document)?
+            .as_ref()
+            .map(arxiv_link)
+            .or(landing)
+            .or(download);
+        if let Some(link) = link
+            && seen.insert(link_key(&link.url))
+        {
+            links.push(link);
+        }
+        seen.extend(download_key);
+    }
+    for (kind, value) in map(&paper["sources"])? {
+        if let Some(link) = value
+            .as_str()
+            .and_then(|raw| paper_link(raw, source_label(kind.as_str().unwrap_or_default())))
+            && seen.insert(link_key(&link.url))
+        {
+            links.push(link);
+        }
+    }
+    let repositories = map(&catalogue["repositories"])?;
+    for implementation in seq(&paper["implementations"])? {
+        let repository = text(&implementation["repository"])?;
+        let entry = repositories
+            .get(Value::String(repository.into()))
+            .with_context(|| format!("Unknown repository: {repository}"))?;
+        let remote = text(&entry["url"])?;
+        let browse = match remote.strip_prefix("ssh://git@github.com/") {
+            Some(path) => picker::browse_url(&format!("https://github.com/{path}")),
+            None => picker::browse_url(remote),
+        };
+        let Some(url) = web_url(&browse) else {
+            continue;
+        };
+        let label = if implementation["role"].as_str() == Some("official") {
+            "Official code"
+        } else {
+            "Code"
+        };
+        let key = link_key(url.as_str());
+        if seen.insert(key.clone()) {
+            links.push(Link {
+                label: label.into(),
+                url: url.into(),
+            });
+        } else if let Some(link) = links.iter_mut().find(|link| link_key(&link.url) == key)
+            && (label == "Official code" || link.label != "Official code")
+        {
+            link.label = label.into();
+        }
+    }
+    Ok(links)
+}
+
+pub(crate) fn print(catalogue: &Value, id: &str, json: bool, nul: bool) -> Result<i32> {
+    let paper = &catalogue["papers"][id];
+    let title = text(&paper["title"])?;
+    let urls = links(catalogue, paper)?;
+    if urls.is_empty() {
+        eprintln!("{id} has no recorded web URLs");
+        return Ok(1);
+    }
+    let mut out = std::io::stdout().lock();
+    if json {
+        serde_json::to_writer_pretty(
+            &mut out,
+            &serde_json::json!({ "id": id, "title": title, "urls": urls }),
+        )?;
+        writeln!(out)?;
+    } else if nul {
+        for link in urls {
+            write!(out, "{}\0", link.url)?;
+        }
+    } else {
+        writeln!(out, "{}", crate::show::plain(title))?;
+        let width = urls
+            .iter()
+            .map(|link| link.label.chars().count())
+            .max()
+            .unwrap_or_default();
+        for link in urls {
+            writeln!(
+                out,
+                "  {:width$}  {}",
+                crate::show::plain(&link.label),
+                link.url
+            )?;
+        }
+    }
+    out.flush()?;
+    Ok(0)
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<responseDate>2026-09-29T04:26:04Z</responseDate>
+<request verb="GetRecord" identifier="oai:arXiv.org:2106.05667" metadataPrefix="arXivRaw">http://oaipmh.arxiv.org/oai</request>
+<GetRecord><record>
+<header><identifier>oai:arXiv.org:2106.05667</identifier><datestamp>2021-06-11</datestamp></header>
+<metadata>
+<arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/">
+<id>2106.05667</id>
+<submitter>Gr\&#39;egoire Mialon</submitter>
+<version version="v2"><date>Fri, 2 Jul 2021 09:00:00 GMT</date><size>120kb</size></version>
+<version version="v1"><date>Thu, 10 Jun 2021 11:36:22 GMT</date><size>112kb</size></version>
+<title>GraphiT: Encoding Graph Structure
+  in Transformers &amp; $\alpha$</title>
+<authors>Gr\&#39;egoire Mialon (Inria, ENS), Dexiong Chen, Margot {\v S}elosse and
+  J{\&quot;u}rgen M\&quot;uller</authors>
+<categories>cs.LG stat.ML</categories>
+<comments>Code: https://github.com/inria-thoth/GraphiT</comments>
+<journal-ref>A Journal 1 (2022)</journal-ref>
+<doi>10.1234/graphit</doi>
+<abstract>  We show that graphs &lt; sets, with Erd\H{o}s kernels.
+</abstract>
+</arXivRaw>
+</metadata>
+</record></GetRecord>
+</OAI-PMH>

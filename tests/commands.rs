@@ -1,0 +1,607 @@
+#![allow(clippy::unwrap_used, reason = "a test fails on the panic")]
+#![cfg(unix)]
+//! End-to-end: venues, citation graph, status, open targets and catalogue edits,
+//! with curl and xdg-open replaced by scripts.
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+mod support;
+
+const VENUES: &str = r#"[{"externalIds": {"DBLP": "conf/icml/Example23", "DOI": "10.48550/arXiv.2305.17310"}, "publicationVenue": {"alternate_names": ["ICML"]}, "venue": "International Conference on Machine Learning", "year": 2022}, null]"#;
+const REFERENCES: &str = r#"[
+  {"paperId": "pa", "references": [
+    {"paperId": "pb", "title": "Paper B", "year": 2023, "externalIds": {"ArXiv": "2309.00976"}},
+    {"paperId": "px", "title": "Shared Background", "year": 2017, "externalIds": {"ArXiv": "1706.03762"}}]},
+  {"paperId": "pb", "references": [
+    {"paperId": "px", "title": "Shared Background", "year": 2017, "externalIds": {"ArXiv": "1706.03762"}}]}
+]"#;
+
+fn write_script(path: &Path, body: &str) {
+    fs::write(path, body).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+struct Fixture {
+    dir: tempfile::TempDir,
+}
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .env("PEGMA", "test")
+                    .args(args)
+                    .current_dir(root)
+                    .status()
+                    .unwrap()
+                    .success()
+            )
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.name", "Pegma Test"]);
+        git(&["config", "user.email", "test@example.invalid"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        for dir in ["papers/a", "papers/b", "code/R", "bin", "fixtures"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for id in ["a", "b"] {
+            fs::write(
+                root.join(format!("papers/{id}/citation.bib")),
+                format!(
+                    "@misc{{{id}, title={{Paper {id}}}, author={{Ada Lovelace}}, year={{2024}}}}\n"
+                ),
+            )
+            .unwrap();
+        }
+        fs::write(root.join("papers/a/published.pdf"), support::pdf()).unwrap();
+        // Markdown in the store that links to papers' files.
+        fs::write(
+            root.join("reading.md"),
+            "See [A](papers/a/published.pdf) and [B](papers/b/citation.bib).\n",
+        )
+        .unwrap();
+        fs::write(root.join("code/R/train.py"), "").unwrap();
+        fs::write(
+            root.join("catalogue.yaml"),
+            r#"{repositories: {R: {path: code/R, url: "git@github.com:owner/r.git"}}, papers: {
+  a: {title: "Paper A", methods: [A], directory: papers/a, citation: papers/a/citation.bib, abstract: "Code at https://github.com/owner/r.",
+      sources: {arxiv: "https://arxiv.org/abs/2305.17310", proceedings: "https://proceedings.mlr.press/v1/a.html"},
+      documents: [{path: papers/a/published.pdf, version: "Proceedings"}], implementations: [], related: []},
+  b: {title: "Paper B", methods: [B], directory: papers/b, citation: papers/b/citation.bib,
+      sources: {arxiv: "https://arxiv.org/abs/2309.00976"}, documents: [], implementations: [{repository: R, role: official}], related: []}}}
+"#,
+        )
+        .unwrap();
+        fs::write(root.join(".gitignore"), "/bin/\n/fixtures/\n/opened\n").unwrap();
+        fs::write(
+            root.join("fixtures/feed.xml"),
+            include_str!("fixtures/arxiv.xml"),
+        )
+        .unwrap();
+        fs::write(root.join("fixtures/venues.json"), VENUES).unwrap();
+        fs::write(root.join("fixtures/references.json"), REFERENCES).unwrap();
+        write_script(
+            &root.join("bin/curl"),
+            r#"#!/bin/sh
+url=''
+for arg in "$@"; do case "$arg" in https://*) url="$arg" ;; esac; done
+case "$url" in
+    *semanticscholar*fields=venue*) cat "$PEGMA_TEST_ROOT/fixtures/venues.json" ;;
+    *semanticscholar*references*) cat "$PEGMA_TEST_ROOT/fixtures/references.json" ;;
+    *) cat "$PEGMA_TEST_ROOT/fixtures/feed.xml" ;;
+esac
+"#,
+        );
+        write_script(
+            &root.join("bin/xdg-open"),
+            "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$PEGMA_TEST_ROOT/opened\"\n",
+        );
+        git(&["add", "."]);
+        git(&["commit", "-qm", "Fixture"]);
+        Self { dir }
+    }
+    fn root(&self) -> &Path {
+        self.dir.path()
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        let mut paths: Vec<PathBuf> = vec![self.root().join("bin")];
+        paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+        Command::new(env!("CARGO_BIN_EXE_pegma"))
+            .env("PEGMA_BROWSER", "none")
+            .args(args)
+            .current_dir(self.root())
+            .env("PATH", std::env::join_paths(paths).unwrap())
+            .env("PEGMA_TEST_ROOT", self.root())
+            .env_remove("OPENREVIEW_USERNAME")
+            .env_remove("OPENREVIEW_PASSWORD")
+            .env_remove("SEMANTIC_SCHOLAR_API_KEY")
+            .output()
+            .unwrap()
+    }
+    fn ok(&self, args: &[&str]) -> String {
+        let output = self.run(args);
+        assert!(
+            output.status.success(),
+            "pegma {args:?}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+    fn catalogue(&self) -> serde_json::Value {
+        serde_yaml::from_str(&fs::read_to_string(self.root().join("catalogue.yaml")).unwrap())
+            .unwrap()
+    }
+    fn opened(&self) -> Vec<String> {
+        fs::read_to_string(self.root().join("opened"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+#[test]
+fn venues_record_dois_and_dblp_confirmed_labels() {
+    let f = Fixture::new();
+    let before = fs::read(f.root().join("catalogue.yaml")).unwrap();
+    let preview = f.ok(&["venues", "--dry-run", "a", "b"]);
+    assert!(
+        preview.contains("Would record venue: ICML 2023"),
+        "{preview}"
+    );
+    assert!(
+        preview.contains("Would record sources.published_version: https://doi.org/10.1234/a_b")
+    );
+    assert!(preview.contains("b: no published version found"));
+    assert_eq!(fs::read(f.root().join("catalogue.yaml")).unwrap(), before);
+    f.ok(&["venues", "a", "b"]);
+    let c = f.catalogue();
+    assert_eq!(c["papers"]["a"]["venue"], "ICML 2023");
+    assert_eq!(
+        c["papers"]["a"]["sources"]["published_version"],
+        "https://doi.org/10.1234/a_b"
+    );
+    assert!(c["papers"]["b"]["venue"].is_null());
+    assert_eq!(f.ok(&["list", "--venue", "icml", "--ids"]), "a\n");
+    assert!(f.ok(&["show", "a"]).contains("Venue: ICML 2023"));
+    // Recorded venues are not overwritten.
+    assert!(
+        !f.ok(&["venues", "--dry-run", "a"])
+            .contains("Would record venue")
+    );
+}
+
+#[test]
+fn citation_graph_reports_links_missing_papers_and_relates() {
+    let f = Fixture::new();
+    let out = f.ok(&["graph"]);
+    assert!(out.contains("a: Paper A\n  cites: b\n"), "{out}");
+    assert!(out.contains("b: Paper B\n  cited by: a\n"));
+    assert!(out.contains("2× Shared Background (2017)"));
+    assert!(out.contains("pegma add https://arxiv.org/abs/1706.03762"));
+    assert!(out.contains("pegma relate a b"));
+    assert_eq!(
+        f.ok(&["graph", "--dot"]),
+        "digraph citations {\n  rankdir=LR;\n  \"a\" -> \"b\";\n}\n"
+    );
+    f.ok(&["graph", "--relate"]);
+    assert_eq!(f.catalogue()["papers"]["a"]["related"][0], "b");
+    assert!(!f.ok(&["graph"]).contains("pegma relate"));
+}
+
+#[test]
+fn status_and_open_targets() {
+    let f = Fixture::new();
+    let status = f.ok(&["status", "--offline"]);
+    assert!(
+        status.starts_with("2 papers, 1 repository; working tree clean\n"),
+        "{status}"
+    );
+    assert!(status.contains("Papers without a PDF (1): b\n  pegma update-papers b\n"));
+    assert!(status.contains("Papers without linked code (1): a\n"));
+    assert!(status.contains("Preprints without a recorded venue (1): b\n"));
+    // Without a command, pegma summarizes offline.
+    assert_eq!(f.ok(&[]), status);
+
+    // A paper named by ID or method, with one PDF, opens without the picker.
+    f.ok(&["open", "a"]);
+    f.ok(&["open", "A", "--published"]);
+    f.ok(&["open", "a", "--web"]);
+    f.ok(&["open", "paper b", "--web"]);
+    f.ok(&["open", "b", "--code", "--web"]);
+    let pdf = f
+        .root()
+        .join("papers/a/published.pdf")
+        .canonicalize()
+        .unwrap();
+    assert_eq!(
+        f.opened(),
+        [
+            pdf.to_str().unwrap(),
+            pdf.to_str().unwrap(),
+            "https://proceedings.mlr.press/v1/a.html",
+            "https://arxiv.org/abs/2309.00976",
+            "https://github.com/owner/r",
+        ]
+    );
+    assert_eq!(f.run(&["open", "b"]).status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&f.run(&["open", "zzz"]).stderr).contains("No paper matches"));
+    assert!(!f.run(&["open", "a", "--code"]).status.success());
+    let editor = f.root().join("bin/editor");
+    write_script(&editor, "#!/bin/sh\nprintf 'edited\\n' >> \"$1\"\n");
+    // Local code opens in the editor too, as a directory.
+    let seen = f.root().join("seen");
+    write_script(
+        &editor,
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\n", seen.display()),
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_pegma"))
+        .env("PEGMA_BROWSER", "none")
+        .args(["open", "B", "--code"])
+        .current_dir(f.root())
+        .env("VISUAL", &editor)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        fs::read_to_string(&seen).unwrap(),
+        format!(
+            "{}\n",
+            f.root().canonicalize().unwrap().join("code/R").display()
+        )
+    );
+}
+
+#[test]
+fn catalogue_edits_through_the_cli() {
+    let f = Fixture::new();
+    f.ok(&["link", "a", "R", "--role", "official"]);
+    f.ok(&["relate", "a", "b", "--both"]);
+    let c = f.catalogue();
+    assert_eq!(c["papers"]["a"]["implementations"][0]["repository"], "R");
+    assert_eq!(c["papers"]["b"]["related"][0], "a");
+    // A collection without pegma.yaml is a store, which commits each change.
+    let status = Command::new("git")
+        .env("PEGMA", "test")
+        .args(["status", "--porcelain"])
+        .current_dir(f.root())
+        .output()
+        .unwrap();
+    assert!(status.stdout.is_empty(), "{status:?}");
+    fs::write(f.root().join("scratch.txt"), "").unwrap();
+    assert!(
+        !f.run(&["mv", "a"]).status.success(),
+        "dirty tree must be refused"
+    );
+    fs::remove_file(f.root().join("scratch.txt")).unwrap();
+    f.ok(&["mv", "a"]);
+    assert!(
+        f.root()
+            .join("papers/lovelace2023_paper_a/published.pdf")
+            .is_file()
+    );
+    assert_eq!(
+        fs::read_to_string(f.root().join("reading.md")).unwrap(),
+        "See [A](papers/a/published.pdf) and [B](papers/b/citation.bib).\n"
+    );
+    let c = f.catalogue();
+    assert_eq!(c["papers"]["b"]["related"][0], "lovelace2023_paper_a");
+    let check = f.ok(&["check", "--strict"]);
+    assert!(check.ends_with("; 0 warnings\n"), "{check}");
+    f.ok(&["rm", "b", "--code"]);
+    assert!(!f.root().join("papers/b").exists());
+    assert!(
+        f.root().join("code/R").exists(),
+        "R is still linked by renamed"
+    );
+    let check = f.ok(&["check", "--strict"]);
+    assert!(check.ends_with("; 0 warnings\n"), "{check}");
+}
+
+#[test]
+fn completion_prints_the_registration_script() {
+    let f = Fixture::new();
+    let exe = std::fs::canonicalize(env!("CARGO_BIN_EXE_pegma")).unwrap();
+    let script = f.ok(&["completion", "fish"]);
+    assert!(
+        script.contains(&format!("COMPLETE=fish {}", exe.display())),
+        "{script}"
+    );
+    assert!(f.ok(&["completion", "zsh"]).starts_with("#compdef pegma"));
+    assert!(!f.run(&["completion", "tcsh"]).status.success());
+}
+
+#[test]
+fn where_urls_prints_the_work_title_and_distinct_browser_links() {
+    let f = Fixture::new();
+    let root = f.root();
+    let path = root.join("catalogue.yaml");
+    let mut catalogue: serde_yaml::Value =
+        serde_yaml::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let paper = &mut catalogue["papers"]["a"];
+    paper["related"] = serde_yaml::from_str("[b]").unwrap();
+    paper["implementations"] = serde_yaml::from_str("[{repository: R, role: official}]").unwrap();
+    let proceedings = "https://proceedings.neurips.cc/paper_files/paper/2017/hash/f22e4747da1aa27e363d86d40ff442fe-Abstract.html";
+    paper["sources"]["proceedings"] = proceedings.into();
+    paper["sources"]["pdf"] = "https://example.org/published.pdf".into();
+    paper["documents"][0]["source"] = "https://example.org/published.pdf".into();
+    paper["documents"][0]["landing_page"] = proceedings.into();
+    fs::write(root.join("papers/a/preprint.pdf"), support::pdf()).unwrap();
+    paper["documents"].as_sequence_mut().unwrap().insert(0, serde_yaml::from_str(
+        "{path: papers/a/preprint.pdf, source: 'https://arxiv.org/pdf/2305.17310v2', arxiv: {id: '2305.17310', version: 2}}"
+    ).unwrap());
+    fs::write(&path, serde_yaml::to_string(&catalogue).unwrap()).unwrap();
+
+    let arxiv = "https://arxiv.org/abs/2305.17310";
+    let code = "https://github.com/owner/r";
+    assert_eq!(
+        f.ok(&["where", "A", "--urls"]),
+        format!(
+            "Paper A\n  arXiv          {arxiv}\n  NeurIPS 2017   {proceedings}\n  Official code  {code}\n"
+        )
+    );
+    let output: serde_json::Value =
+        serde_json::from_str(&f.ok(&["where", "--urls", "--json", "A"])).unwrap();
+    assert_eq!(
+        output,
+        serde_json::json!({
+            "id": "a", "title": "Paper A",
+            "urls": [
+                {"label": "arXiv", "url": arxiv},
+                {"label": "NeurIPS 2017", "url": proceedings},
+                {"label": "Official code", "url": code}
+            ]
+        })
+    );
+    assert_eq!(
+        f.ok(&["where", "A", "--urls", "--null"]),
+        format!("{arxiv}\0{proceedings}\0{code}\0")
+    );
+    for flag in ["--web", "--code", "--pdf", "--relative"] {
+        assert!(
+            !f.run(&["where", "A", "--urls", flag]).status.success(),
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+fn where_names_a_papers_directory_code_and_files() {
+    let f = Fixture::new();
+    // An ID, a method (any case) or unique text all name the paper.
+    for term in ["b", "B", "paper b"] {
+        assert_eq!(
+            f.ok(&["where", term, "--relative"]),
+            "papers/b\ncode/R\n",
+            "{term}"
+        );
+    }
+    let root = f.root().canonicalize().unwrap();
+    assert_eq!(
+        f.ok(&["where", "a", "--pdf"]),
+        format!("{}/papers/a/published.pdf\n", root.display())
+    );
+    for command in ["open", "where"] {
+        let removed = f.run(&[command, "a", "--notes"]);
+        assert_eq!(removed.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&removed.stderr).contains("unexpected argument '--notes'"));
+    }
+    let none = f.run(&["where", "a", "--code"]);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("a has no linked code"));
+    // Several matches outside a terminal list the candidates instead of guessing.
+    let several = f.run(&["where", "paper"]);
+    assert_eq!(several.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&several.stderr).contains("matches several papers"));
+    assert!(!f.run(&["where", "zzz"]).status.success());
+    assert_eq!(
+        f.ok(&["where", "b", "--code", "--web"]),
+        "https://github.com/owner/r\n"
+    );
+    assert_eq!(
+        f.ok(&["where", "a", "--web"]),
+        "https://proceedings.mlr.press/v1/a.html\n"
+    );
+    // show takes the same terms; its JSON has every path resolved.
+    let summary = f.ok(&["show", "B"]);
+    assert!(summary.starts_with("Paper B\nb\n"), "{summary}");
+    assert!(summary.contains("R (official)"), "{summary}");
+    assert!(!summary.contains("code/R"), "{summary}");
+    let summary = f.ok(&["show", "a"]);
+    assert!(summary.contains("Proceedings · PDF"), "{summary}");
+    for heading in ["Code:", "Sources:", "Abstract:"] {
+        assert!(!summary.contains(heading), "{summary}");
+    }
+    let json: serde_json::Value =
+        serde_json::from_str(&f.ok(&["show", "paper b", "--json", "--relative"])).unwrap();
+    assert_eq!(json["record"]["title"], "Paper B");
+    assert_eq!(json["code"][0]["role"], "official");
+    assert_eq!(json["code"][0]["url"], "https://github.com/owner/r");
+    assert!(json.get("notes").is_none());
+    let json: serde_json::Value = serde_json::from_str(&f.ok(&["show", "a", "--json"])).unwrap();
+    assert_eq!(json["abstract"], "Code at https://github.com/owner/r.");
+    assert!(
+        f.ok(&["show", "a", "--full"])
+            .contains("Abstract:\n  Code at https://github.com/owner/r.")
+    );
+    assert_eq!(f.ok(&["show", "--id", "B"]), "b\n");
+    for (args, status) in [
+        (vec!["show", "--id", "paper"], Some(2)),
+        (vec!["show", "--id", "zzz"], Some(1)),
+        (vec!["show", "--id", "--json", "a"], Some(2)),
+        (vec!["show", "--full", "--json", "a"], Some(2)),
+    ] {
+        let output = f.run(&args);
+        assert_eq!(output.status.code(), status, "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+        assert!(!output.stderr.is_empty(), "{args:?}");
+    }
+    for command in [
+        &["show", "--id"][..],
+        &["show", "--full"],
+        &["show", "--json", "--relative"],
+        &["where", "--pdf"],
+        &["where", "--json", "--code"],
+        &["open", "--pdf"],
+        &["open", "--web"],
+    ] {
+        let output = f.run(command);
+        assert_eq!(output.status.code(), Some(1), "{command:?}");
+        assert!(output.stdout.is_empty(), "{command:?}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("The paper picker needs a terminal"),
+            "{command:?}: {output:?}"
+        );
+    }
+    let locations: serde_json::Value =
+        serde_json::from_str(&f.ok(&["where", "--json", "--relative", "B"])).unwrap();
+    assert_eq!(
+        locations,
+        serde_json::json!({"id": "b", "locations": ["papers/b", "code/R"]})
+    );
+    let web: serde_json::Value =
+        serde_json::from_str(&f.ok(&["where", "--json", "--code", "--web", "B"])).unwrap();
+    assert_eq!(
+        web,
+        serde_json::json!({"id": "b", "locations": ["https://github.com/owner/r"]})
+    );
+    let output = f.run(&["where", "--json", "--pdf", "B"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(!f.run(&["where", "--json", "--null", "B"]).status.success());
+
+    // grep searches abstracts; find-code scans them.
+    assert_eq!(
+        f.ok(&["grep", "OWNER/R"]),
+        "a:abstract:Code at https://github.com/owner/r.\n"
+    );
+    let found: serde_json::Value =
+        serde_json::from_str(&f.ok(&["grep", "OWNER/R", "--json"])).unwrap();
+    assert_eq!(
+        found,
+        serde_json::json!([{"papers": ["a"], "kind": "abstract", "path": null, "line": null, "page": null,
+            "column": 28, "section": null, "web": null, "text": "Code at https://github.com/owner/r.",
+            "before": [], "after": []}])
+    );
+    assert_eq!(f.run(&["grep", "nothing-like-this"]).status.code(), Some(1));
+    let none = f.run(&["grep", "nothing-like-this", "--json"]);
+    assert_eq!(
+        (none.status.code(), &none.stdout[..]),
+        (Some(1), &b"[]\n"[..])
+    );
+    assert!(f.ok(&["find-code", "a"]).contains("owner/r"));
+}
+
+#[test]
+fn grep_searches_pdf_text_by_page_and_caches_it() {
+    let f = Fixture::new();
+    fs::write(
+        f.root().join("papers/a/published.pdf"),
+        support::text_pdf(&["An introduction.", "A constant key is used."]),
+    )
+    .unwrap();
+    // pdftotext ends each page's text with a blank line.
+    let found = f.ok(&["grep", "--pdf", "constant KEY", "--context", "2"]);
+    assert_eq!(
+        found,
+        "papers/a/published.pdf-p1:1-An introduction.\n\
+         papers/a/published.pdf-p1:2-\n\
+         papers/a/published.pdf:p2:1:A constant key is used.\n"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&f.ok(&["grep", "--pdf", "constant key", "--json", "--relative"]))
+            .unwrap();
+    assert_eq!(json[0]["kind"], "pdf");
+    assert_eq!((&json[0]["page"], &json[0]["line"]), (&2.into(), &1.into()));
+    // The text is cached by the PDF's hash, and an unchanged PDF is not read again.
+    let cache = f.root().join(".git/pegma/text");
+    assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+    assert!(f.root().join(".git/pegma/text.json").is_file());
+    assert_eq!(
+        f.run(&["grep", "--pdf", "absent words"]).status.code(),
+        Some(1)
+    );
+    assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+}
+
+#[test]
+fn merge_folds_a_duplicate_paper_into_another() {
+    let f = Fixture::new();
+    fs::write(f.root().join("papers/b/extra.pdf"), support::pdf()).unwrap();
+    fs::write(f.root().join("reading.md"), "[B](papers/b/extra.pdf)\n").unwrap();
+    let mut c = f.catalogue();
+    c["papers"]["b"]["documents"] =
+        serde_json::json!([{"path": "papers/b/extra.pdf", "version": "Workshop"}]);
+    c["papers"]["b"]["methods"] = serde_json::json!(["a", "B"]);
+    c["papers"]["b"]["sources"]["openreview"] = "https://openreview.net/forum?id=x".into();
+    fs::write(
+        f.root().join("catalogue.yaml"),
+        serde_yaml::to_string(&c).unwrap(),
+    )
+    .unwrap();
+    for args in [&["add", "-A"][..], &["commit", "-qm", "Second copy"]] {
+        Command::new("git")
+            .env("PEGMA", "test")
+            .args(args)
+            .current_dir(f.root())
+            .status()
+            .unwrap();
+    }
+    let before = fs::read(f.root().join("catalogue.yaml")).unwrap();
+    let preview = f.ok(&["merge", "a", "b", "--dry-run"]);
+    assert!(
+        preview.contains("Move: papers/b/extra.pdf -> papers/a/extra.pdf"),
+        "{preview}"
+    );
+    assert!(preview.contains("sources.arxiv keeps"), "{preview}");
+    assert_eq!(fs::read(f.root().join("catalogue.yaml")).unwrap(), before);
+
+    f.ok(&["merge", "a", "b"]);
+    let c = f.catalogue();
+    assert!(c["papers"]["b"].is_null());
+    let a = &c["papers"]["a"];
+    assert_eq!(a["methods"], serde_json::json!(["A", "B"]));
+    assert_eq!(a["implementations"][0]["repository"], "R");
+    assert_eq!(
+        a["sources"]["openreview"],
+        "https://openreview.net/forum?id=x"
+    );
+    assert_eq!(a["documents"][1]["path"], "papers/a/extra.pdf");
+    assert!(f.root().join("papers/a/extra.pdf").is_file());
+    assert!(!f.root().join("papers/b").exists());
+    // The merge keeps the user's Markdown and a's abstract.
+    assert_eq!(
+        fs::read_to_string(f.root().join("reading.md")).unwrap(),
+        "[B](papers/b/extra.pdf)\n"
+    );
+    assert_eq!(a["abstract"], "Code at https://github.com/owner/r.");
+    f.ok(&["check"]);
+}
+
+#[test]
+fn legacy_citations_migrate_on_preference_and_histories_survive_merge() {
+    let f = Fixture::new();
+    // These old collections have only citation.bib and need no bulk migration.
+    assert!(
+        f.ok(&["bib", "--list-versions", "a"])
+            .contains("preprint (preferred)")
+    );
+    f.ok(&["bib", "--prefer", "preprint", "a"]);
+    f.ok(&["bib", "--prefer", "preprint", "b"]);
+    f.ok(&["merge", "a", "b"]);
+    let history: serde_json::Value = serde_yaml::from_str(
+        &fs::read_to_string(f.root().join("papers/a/citation.versions.yaml")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(history["records"].as_object().unwrap().len(), 2);
+    assert!(
+        f.ok(&["bib", "--version", "preprint-2", "a"])
+            .contains("Paper b")
+    );
+}
