@@ -22,8 +22,15 @@ cargo test --locked
 
 Run `cargo fmt --all` to apply formatting.
 The optional [mise](https://mise.jdx.dev) tasks in [mise.toml](mise.toml) expose `format`, `lint`, `test`, `install`, and `upgrade`.
-The upgrade task runs `cargo update` within the version requirements in `Cargo.toml`.
-Commit `Cargo.lock` whenever dependencies change.
+
+## Maintain Rust and dependencies
+
+- Build and test with the latest stable Rust toolchain, including its rustfmt and Clippy components.
+- Keep direct dependencies, including development dependencies, on their latest stable releases.
+  Run `cargo update` or `mise run upgrade` for updates within the requirements in `Cargo.toml`.
+  Review releases outside those requirements separately, adapt the code for breaking changes, and run the checks above before adopting them.
+- Respect the version and feature constraints that upstream crates place on transitive dependencies.
+- Commit changes to `Cargo.lock` alongside any manifest or code changes so that `--locked` builds and installations use the tested dependency versions.
 
 ## Contribute
 
