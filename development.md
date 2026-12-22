@@ -210,11 +210,10 @@ which drive the built binary:
 | `rename.rs`, `prune.rs` | PDF renaming and pruning                                                                     |
 | `store.rs`              | the store, overlapping shelves, refresh, citation exports, adding from a shelf, code updates |
 
-The tests run offline and never read the developer's configuration:
+The integration tests run offline in temporary repositories.
 
-- Each test writes its own Git configuration and points `GIT_CONFIG_GLOBAL` at it, with a test identity,
-  `protocol.file.allow = always`, and `url.<path>.insteadOf` rules mapping GitHub URLs to local upstream repositories.
-- `XDG_CONFIG_HOME` points at a temporary directory, and `PEGMA_STORE` and the OpenReview credentials are removed.
+- `tests/support/git.rs` sets a repository-local identity for fixture commits and the commits Pegma makes.
+- The store and workflow tests set `GIT_CONFIG_GLOBAL` to a temporary configuration with a test identity and URL rewrites that map GitHub URLs to local upstream repositories.
 - A fake `curl` script on `PATH` serves fixtures (`tests/fixtures/`, and `support::pdf()` for a valid PDF).
   Every test runs Pegma with `PEGMA_BROWSER=none`, so no real browser reaches the network,
   and the web page test names a fake `chromium` instead.

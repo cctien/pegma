@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails on the panic")]
 #![cfg(unix)]
+#[path = "support/git.rs"]
+mod git;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -21,15 +23,7 @@ impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        assert!(
-            Command::new("git")
-                .env("PEGMA", "test")
-                .args(["init", "-q"])
-                .arg(root)
-                .status()
-                .unwrap()
-                .success()
-        );
+        git::init(root);
         fs::write(
             root.join("catalogue.yaml"),
             "{repositories: {}, papers: {}, custom: {keep: true}}\n",
@@ -288,17 +282,7 @@ fn cli_preview_import_duplicate_and_picker() {
     let mut changed: serde_yaml::Value = serde_yaml::from_slice(&fs::read(&path).unwrap()).unwrap();
     changed["papers"]["example2023_a_b_random"]["title"] = "Renamed".into();
     fs::write(path, serde_yaml::to_string(&changed).unwrap()).unwrap();
-    for args in [&["add", "-A"][..], &["commit", "-qm", "Fixture"]] {
-        assert!(
-            Command::new("git")
-                .env("PEGMA", "test")
-                .current_dir(f.root())
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
+    git::commit_fixture(f.root());
     success(&f.run(&["mv", "example2023_a_b_random"]));
     success(&f.run(&["check", "--strict"]));
     let moved: serde_yaml::Value =
@@ -427,28 +411,7 @@ fn update_uses_structured_revision_current_title_and_preserves_published_copy() 
         include_str!("fixtures/arxiv.xml").replace("2305.17310v2", "2305.17310v3"),
     )
     .unwrap();
-    for args in [
-        vec!["add", "."],
-        vec![
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.org",
-            "commit",
-            "-qm",
-            "Fixture",
-        ],
-    ] {
-        assert!(
-            Command::new("git")
-                .env("PEGMA", "test")
-                .current_dir(f.root())
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
+    git::commit_fixture(f.root());
     success(&f.run(&["update-papers", "example2023_a_b_random"]));
     success(&f.run(&["check"]));
     let history: serde_json::Value = serde_yaml::from_slice(

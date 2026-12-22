@@ -1,4 +1,6 @@
 #![allow(clippy::unwrap_used, reason = "a test fails on the panic")]
+#[path = "support/git.rs"]
+mod git;
 mod support;
 use serde_yaml::Value;
 use std::{
@@ -26,15 +28,7 @@ fn ok(output: Output) -> String {
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    assert!(
-        Command::new("git")
-            .env("PEGMA", "test")
-            .args(["init", "-q"])
-            .arg(root)
-            .status()
-            .unwrap()
-            .success()
-    );
+    git::init(root);
     let c: Value = serde_yaml::from_str(
         r#"{repositories: {}, papers: {
       a: {directory: papers/a, citation: papers/a/citation.bib,
@@ -65,28 +59,7 @@ fn fixture() -> tempfile::TempDir {
         serde_yaml::to_string(&c).unwrap(),
     )
     .unwrap();
-    for args in [
-        vec!["add", "."],
-        vec![
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.org",
-            "commit",
-            "-qm",
-            "Fixture",
-        ],
-    ] {
-        assert!(
-            Command::new("git")
-                .env("PEGMA", "test")
-                .current_dir(root)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
+    git::commit_fixture(root);
     dir
 }
 #[test]

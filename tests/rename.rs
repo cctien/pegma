@@ -1,4 +1,6 @@
 #![allow(clippy::unwrap_used, reason = "a test fails on the panic")]
+#[path = "support/git.rs"]
+mod git;
 use serde_yaml::Value;
 use std::{
     fs,
@@ -25,15 +27,7 @@ fn ok(output: Output) -> String {
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    assert!(
-        Command::new("git")
-            .env("PEGMA", "test")
-            .args(["init", "-q"])
-            .arg(root)
-            .status()
-            .unwrap()
-            .success()
-    );
+    git::init(root);
     fs::create_dir_all(root.join("papers/a")).unwrap();
     fs::create_dir_all(root.join("code/upstream")).unwrap();
     let c = "{repositories: {}, papers: {a: {title: 'Example: A Study', directory: papers/a, citation: papers/a/citation.bib, sources: {arxiv: 'https://arxiv.org/abs/1706.03762'}, documents: [{path: papers/a/old.pdf, version: 'arXiv v7', original_path: original.pdf}], implementations: [], related: []}}}";
@@ -47,28 +41,7 @@ fn fixture() -> tempfile::TempDir {
         "[Read](../../papers/a/old.pdf)",
     )
     .unwrap();
-    for args in [
-        vec!["add", "."],
-        vec![
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.org",
-            "commit",
-            "-qm",
-            "Fixture",
-        ],
-    ] {
-        assert!(
-            Command::new("git")
-                .env("PEGMA", "test")
-                .current_dir(root)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
+    git::commit_fixture(root);
     dir
 }
 #[test]

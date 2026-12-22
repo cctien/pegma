@@ -2,6 +2,8 @@
 #![cfg(unix)]
 //! End-to-end: venues, citation graph, status, open targets and catalogue edits,
 //! with curl and xdg-open replaced by scripts.
+#[path = "support/git.rs"]
+mod git;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -31,21 +33,7 @@ impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let git = |args: &[&str]| {
-            assert!(
-                Command::new("git")
-                    .env("PEGMA", "test")
-                    .args(args)
-                    .current_dir(root)
-                    .status()
-                    .unwrap()
-                    .success()
-            )
-        };
-        git(&["init", "-q"]);
-        git(&["config", "user.name", "Pegma Test"]);
-        git(&["config", "user.email", "test@example.invalid"]);
-        git(&["config", "commit.gpgsign", "false"]);
+        git::init(root);
         for dir in ["papers/a", "papers/b", "code/R", "bin", "fixtures"] {
             fs::create_dir_all(root.join(dir)).unwrap();
         }
@@ -101,8 +89,7 @@ esac
             &root.join("bin/xdg-open"),
             "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$PEGMA_TEST_ROOT/opened\"\n",
         );
-        git(&["add", "."]);
-        git(&["commit", "-qm", "Fixture"]);
+        git::commit_fixture(root);
         Self { dir }
     }
     fn root(&self) -> &Path {
