@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+check_rust() {
+    cargo fmt --all --check
+    cargo clippy --locked --all-targets -- -D warnings
+    cargo test --locked
+}
+
+# hk hashes project files and the step environment. Include the actual
+# toolchain because mise's "stable" selector is unchanged across upgrades.
+check_inputs() {
+    {
+        set -e
+        git rev-parse 'HEAD^{tree}'
+        rustc -Vv
+        cargo --version
+        cargo clippy --version
+        rustfmt --version
+        git --version
+        git lfs version 2>/dev/null || echo "no git-lfs"
+        pdfinfo -v 2>&1
+        pdftotext -v 2>&1
+        env -0 | LC_ALL=C sort -z | sed -znE '/^(RUST[^=]*|CARGO_(BUILD|PROFILE|TARGET|ENCODED)[^=]*|CC|CFLAGS|GIT_CONFIG_GLOBAL)=/p'
+        for file in "${CARGO_HOME:-$HOME/.cargo}"/{config,config.toml}; do
+            if [[ -f $file ]]; then sha256sum "$file"; fi
+        done
+    } | sha256sum | cut -d' ' -f1
+}
+
+check_checkout() {
+    local expected=${1:-} changes
+    changes=$(git status --porcelain --untracked-files=normal)
+    if [[ -n $expected && ( -n $changes || $(git rev-parse 'HEAD^{tree}') != "$expected" ) ]]; then
+        check_snapshot "$expected"
+        return
+    elif [[ -n $changes ]]; then
+        check_rust
+        return
+    fi
+    PEGMA_CHECK_INPUTS=$(check_inputs)
+    export PEGMA_CHECK_INPUTS
+    hk check --all
+    verify_checkout
+}
+
+verify_checkout() {
+    local changes inputs
+    changes=$(git status --porcelain --untracked-files=normal)
+    inputs=$(check_inputs)
+    if [[ -n $changes || $inputs != "$PEGMA_CHECK_INPUTS" ]]; then
+        echo "Check inputs changed during the run. Retry." >&2
+        exit 1
+    fi
+}
+
+# A hook runs in the current checkout even when Git pushes another branch.
+check_snapshot() (
+    local directory
+    directory=$(mktemp -d)
+    trap 'rm -rf -- "$directory"' EXIT
+    git archive "$1" | tar -x -C "$directory"
+    cd "$directory"
+    check_rust
+)
+
+case ${1:-} in
+    '') check_checkout ;;
+    --force)
+        check_rust
+        if [[ -n ${PEGMA_CHECK_INPUTS:-} ]]; then verify_checkout; fi
+        ;;
+    --ci)
+        check_rust
+        cargo package --locked
+        ;;
+    --push)
+        declare -A checked=()
+        while read -r _ oid _ _; do
+            [[ $oid =~ ^0+$ ]] && continue
+            tree=$(git rev-parse --verify "$oid^{tree}")
+            [[ -z ${checked[$tree]:-} ]] || continue
+            check_checkout "$tree" </dev/null
+            checked[$tree]=1
+        done
+        ;;
+    *) echo "Usage: scripts/check [--force | --ci | --push]" >&2; exit 2 ;;
+esac

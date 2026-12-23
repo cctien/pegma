@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Exercise real local Git hooks with a stand-in for Cargo that records the tested tree.
+set -euo pipefail
+
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null HK_CACHE_DIR="$scratch/cache" CHECK_LOG="$scratch/tests"
+export HK_CACHE=1 HK_MISE=0
+mkdir "$scratch/bin"
+cat >"$scratch/bin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+case "$*" in
+    *--version) echo "test cargo" ;;
+    'fmt '*) ! grep -q unformatted input ;;
+    'test --locked')
+        cat input >>"$CHECK_LOG"
+        ! grep -q broken input
+        ;;
+esac
+CARGO
+chmod +x "$scratch/bin/cargo"
+export PATH="$scratch/bin:$PATH"
+
+git init -q -b main "$scratch/client"
+mkdir "$scratch/client/scripts"
+cp hk.pkl "$scratch/client/"
+cp scripts/check "$scratch/client/scripts/"
+cd "$scratch/client"
+git config user.name Test
+git config user.email test@example.invalid
+echo original >input
+git add .
+git commit -qm Initial
+git clone -q --bare . ../remote
+git remote add origin ../remote
+git fetch -q origin
+hk install
+
+scripts/check
+git push origin HEAD:other
+[[ $(wc -l <"$CHECK_LOG") == 1 ]]
+RUSTFLAGS=-Cdebuginfo=1 scripts/check
+[[ $(wc -l <"$CHECK_LOG") == 2 ]]
+
+echo unformatted >input
+git add input
+if git commit -qm Invalid; then exit 1; fi
+echo staged >input
+git add input
+echo unformatted >input
+git commit -qm Staged
+grep -qx unformatted input
+git push origin main
+[[ $(tail -1 "$CHECK_LOG") == staged ]]
+
+echo broken >input
+git commit -qam Broken
+git branch broken
+if scripts/check; then exit 1; fi
+if scripts/check; then exit 1; fi
+[[ $(grep -cx broken "$CHECK_LOG") == 2 ]]
+echo valid >input
+git commit -qam Valid
+if git push origin broken; then exit 1; fi
+[[ $(grep -cx broken "$CHECK_LOG") == 3 ]]
+git push origin main
+[[ $(tail -1 "$CHECK_LOG") == valid ]]
+echo "Hook checks passed."

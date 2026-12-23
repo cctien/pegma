@@ -1,5 +1,6 @@
 [tools]
 rust = "stable"
+hk = "latest"
 
 [tasks.format]
 description = "Format Rust sources and tests"
@@ -20,3 +21,12 @@ run = "cargo install --locked --path ."
 [tasks.upgrade]
 description = "Update Cargo.lock within the dependency requirements in Cargo.toml"
 run = "cargo update"
+
+[tasks.hooks]
+description = "Install Pegma's Git hooks in this clone"
+run = "hk install --mise"
+
+[tasks.check]
+description = "Check formatting, lint, and run the tests"
+usage = 'flag "--force" help="Run the checks without using cached results"'
+run = 'scripts/check ${usage_force:+--force}'

@@ -1,0 +1,33 @@
+amends "hk:/Config.pkl"
+
+// A floating stable toolchain can change without any tracked file changing.
+local inputs = read?("env:PEGMA_CHECK_INPUTS")
+
+hooks {
+  ["pre-commit"] {
+    stash = "git"
+    steps {
+      ["format"] { check = "cargo fmt --all --check" }
+    }
+  }
+  ["pre-push"] {
+    steps {
+      ["verify"] {
+        check = "scripts/check --push"
+        stdin = "{{hook_stdin}}"
+        clean_git_env = true
+      }
+    }
+  }
+  ["check"] {
+    steps {
+      ["rust"] {
+        check = "scripts/check --force"
+        clean_git_env = true
+        cache = inputs != null
+        cache_inputs = List("**/*")
+        env { ["PEGMA_CHECK_INPUTS"] = inputs ?? "" }
+      }
+    }
+  }
+}

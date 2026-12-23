@@ -21,7 +21,33 @@ cargo test --locked
 ```
 
 Run `cargo fmt --all` to apply formatting.
-The optional [mise](https://mise.jdx.dev) tasks in [mise.toml](mise.toml) expose `format`, `lint`, `test`, `install`, and `upgrade`.
+Run `scripts/check --force` to check formatting, lint, and run the suite without installing any hook tools.
+
+## Enable local checks with mise and hk
+
+The optional [mise](https://mise.jdx.dev) tasks in [mise.toml](mise.toml) include `format`, `lint`, `test`, `install`, and `upgrade`.
+To enable [hk](https://hk.jdx.dev) for this clone, review `mise.toml`, `hk.pkl`, and `scripts/check`, then run the following commands.
+
+```sh
+mise trust
+mise install
+mise run hooks
+mise run check
+```
+
+- Before a commit, hk temporarily stashes unstaged edits and checks Rust formatting.
+  It leaves formatting fixes to you.
+- Before a push, Pegma checks formatting, Clippy, and tests for each distinct tree being pushed.
+  If the checkout has local edits or the pushed tree differs from the checkout, the checks run on a temporary Git archive of that tree.
+  This can run build scripts and tests from another branch.
+- On a clean checkout, `mise run check` and the push hook share hk's successful check results.
+  The key covers project files, the Git tree, tool versions, user Cargo configuration, and selected build environment variables.
+  Dirty checkouts and temporary archives bypass the cache.
+  Run `mise run check --force` to bypass it after changing other system inputs.
+- CI runs `scripts/check --ci`, which always runs the checks and verifies the Cargo package independently of hk.
+
+Run `mise exec -- scripts/test-hooks` to exercise the hooks and cache in temporary repositories with a stand-in for Cargo.
+Use `mise exec -- hk uninstall` to remove the local hooks.
 
 ## Maintain Rust and dependencies
 
