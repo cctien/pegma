@@ -263,7 +263,8 @@ pub(super) enum Action {
     /// Show a paper's metadata, documents, and linked code repositories.
     ///
     /// Omit the term in a terminal to pick a paper. An exact ID takes precedence over a
-    /// method name or a unique text match.
+    /// method name or a unique text match. The summary includes browser links and cached
+    /// citation counts. Only --metrics can contact Semantic Scholar.
     #[command(
         after_long_help = "Examples:\n  pegma show pearl --full\n  pegma show grit --metrics\n  pegma show pearl --json --relative"
     )]

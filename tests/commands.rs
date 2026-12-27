@@ -337,6 +337,14 @@ fn where_urls_prints_the_work_title_and_distinct_browser_links() {
             "Paper A\n  arXiv           {arxiv}\n  NeurIPS 2017    {proceedings}\n  Google Scholar  {scholar}\n  Official code   {code}\n"
         )
     );
+    let shown = f.ok(&["show", "A"]);
+    assert!(shown.contains("arXiv v2 · PDF"));
+    let labelled = f.ok(&["where", "A", "--urls"]);
+    assert_eq!(
+        shown.split_once("\nLinks:\n").unwrap().1,
+        labelled.strip_prefix("Paper A\n").unwrap()
+    );
+    assert!(!shown.contains('\x1b'));
     let output: serde_json::Value =
         serde_json::from_str(&f.ok(&["where", "--urls", "--json", "A"])).unwrap();
     assert_eq!(
@@ -645,7 +653,7 @@ fn citation_counts_are_explicit_cached_and_sortable() {
     fs::write(&response, r#"[{"citationCount":0},{"citationCount":34}]"#).unwrap();
     let plain = f.ok(&["show", "a"]);
     assert!(plain.contains("Authors: Ada Lovelace\nYear: 2024"));
-    assert!(!plain.contains("Cited by:"));
+    assert!(plain.contains("Cited by: — (run with --metrics)"));
     f.ok(&["metrics", "--offline"]);
     assert_eq!(
         f.run(&["metrics", "--offline", "--refresh"]).status.code(),
@@ -754,6 +762,7 @@ fn metrics_use_doi_when_needed_and_keep_unknown_distinct_from_zero() {
         f.ok(&["show", "a", "--metrics"])
             .contains("Cited by: unknown")
     );
+    assert!(!f.ok(&["show", "b"]).contains("Cited by:"));
     let out = f.run(&["show", "b", "--metrics"]);
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("arXiv ID or DOI"));

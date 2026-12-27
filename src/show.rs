@@ -31,7 +31,7 @@ pub fn render(
     id: &str,
     detail: Detail,
     metadata: &Metadata,
-    metrics: Option<&crate::metrics::Metrics>,
+    cited_by: Option<&str>,
 ) -> Result<String> {
     let papers = map(&catalogue["papers"])?;
     crate::catalogue::require(papers, "paper", id)?;
@@ -63,8 +63,8 @@ pub fn render(
     if let Some(year) = metadata.year {
         writeln!(out, "Year: {year}")?;
     }
-    if let Some(counts) = metrics {
-        writeln!(out, "Cited by: {}", counts.label())?;
+    if let Some(label) = cited_by {
+        writeln!(out, "Cited by: {label}")?;
     }
     let methods = list(&paper["methods"])?;
     if !methods.is_empty() {
@@ -153,6 +153,8 @@ pub fn render(
         writeln!(out, "  {}", plain(status))?;
     }
     if !full {
+        writeln!(out, "\nLinks:")?;
+        out.push_str(&crate::urls::for_show(catalogue, paper)?);
         return Ok(out);
     }
 
@@ -186,8 +188,17 @@ pub fn render(
     Ok(out)
 }
 
+fn version_label(document: &Value) -> Result<String> {
+    if document["version"].is_null()
+        && let Some(version) = document["arxiv"]["version"].as_u64()
+    {
+        return Ok(format!("arXiv v{version}"));
+    }
+    Ok(plain(text(&document["version"])?))
+}
+
 fn compact_document(document: &Value) -> Result<String> {
-    let mut parts = vec![plain(text(&document["version"])?)];
+    let mut parts = vec![version_label(document)?];
     let path = Path::new(text(&document["path"])?);
     if path
         .extension()
@@ -216,7 +227,7 @@ fn full_document(
         output,
         "  {} — {}",
         inside(text(&document["path"])?),
-        plain(text(&document["version"])?)
+        version_label(document)?
     )?;
     if let Some(path) = document["tex_source"]["path"].as_str() {
         let on_disk = root.join(path);

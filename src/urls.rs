@@ -122,7 +122,7 @@ fn links(catalogue: &Value, paper: &Value) -> Result<Vec<Link>> {
         }
         seen.extend(download_key);
     }
-    for (kind, value) in map(&paper["sources"])? {
+    for (kind, value) in paper["sources"].as_mapping().into_iter().flatten() {
         if let Some(link) = value
             .as_str()
             .and_then(|raw| paper_link(raw, source_label(kind.as_str().unwrap_or_default())))
@@ -172,6 +172,46 @@ fn links(catalogue: &Value, paper: &Value) -> Result<Vec<Link>> {
     Ok(links)
 }
 
+fn labelled(urls: &[Link]) -> String {
+    let width = urls
+        .iter()
+        .map(|link| link.label.chars().count())
+        .max()
+        .unwrap_or_default();
+    urls.iter()
+        .map(|link| {
+            format!(
+                "  {:width$}  {}\n",
+                crate::show::plain(&link.label),
+                crate::show::plain(&link.url)
+            )
+        })
+        .collect()
+}
+
+fn summary(urls: &[Link], hyperlinks: bool) -> String {
+    if !hyperlinks {
+        return labelled(urls);
+    }
+    let labels = urls
+        .iter()
+        .map(|link| {
+            // Keep the OSC 8 destination and visible text free of terminal controls.
+            let url = crate::show::plain(&link.url);
+            let label = crate::show::plain(&link.label);
+            format!("\x1b]8;;{url}\x1b\\{label}\x1b]8;;\x1b\\")
+        })
+        .collect::<Vec<_>>();
+    format!("  {}\n", labels.join(" · "))
+}
+
+pub(crate) fn for_show(catalogue: &Value, paper: &Value) -> Result<String> {
+    Ok(summary(
+        &links(catalogue, paper)?,
+        crate::term::hyperlinks(),
+    ))
+}
+
 pub(crate) fn print(catalogue: &Value, id: &str, json: bool, nul: bool) -> Result<i32> {
     let paper = &catalogue["papers"][id];
     let title = text(&paper["title"])?;
@@ -189,20 +229,34 @@ pub(crate) fn print(catalogue: &Value, id: &str, json: bool, nul: bool) -> Resul
         }
     } else {
         writeln!(out, "{}", crate::show::plain(title))?;
-        let width = urls
-            .iter()
-            .map(|link| link.label.chars().count())
-            .max()
-            .unwrap_or_default();
-        for link in urls {
-            writeln!(
-                out,
-                "  {:width$}  {}",
-                crate::show::plain(&link.label),
-                link.url
-            )?;
-        }
+        write!(out, "{}", labelled(&urls))?;
     }
     out.flush()?;
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hyperlinks_are_closed_between_labels_and_cannot_inject_controls() {
+        let urls = [
+            Link {
+                label: "Paper\x1b".into(),
+                url: "https://example.org/a\x07".into(),
+            },
+            Link {
+                label: "Code".into(),
+                url: "https://example.org/b".into(),
+            },
+        ];
+        assert_eq!(
+            summary(&urls, true),
+            concat!(
+                "  \x1b]8;;https://example.org/a \x1b\\Paper \x1b]8;;\x1b\\ · ",
+                "\x1b]8;;https://example.org/b\x1b\\Code\x1b]8;;\x1b\\\n"
+            )
+        );
+    }
 }

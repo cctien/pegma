@@ -35,6 +35,31 @@ impl Layout {
     }
 }
 
+/// Prefer visible URLs when output is redirected or the terminal may drop OSC 8.
+pub(crate) fn hyperlinks() -> bool {
+    use std::env;
+    let term = env::var("TERM").unwrap_or_default();
+    if !Layout::stdout().color
+        || term == "dumb"
+        || term.starts_with("screen")
+        || term.starts_with("tmux")
+    {
+        return false;
+    }
+    matches!(
+        env::var("TERM_PROGRAM").as_deref(),
+        Ok("iTerm.app" | "WezTerm" | "vscode" | "ghostty")
+    ) || matches!(
+        term.as_str(),
+        "xterm-kitty" | "xterm-ghostty" | "foot" | "foot-extra"
+    ) || env::var_os("WT_SESSION").is_some()
+        || env::var_os("KONSOLE_VERSION").is_some()
+        || env::var("VTE_VERSION")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .is_some_and(|v| v >= 5000)
+}
+
 /// `text` cut to `width` characters, ending with "…" when cut.
 pub fn fit(text: &str, width: usize) -> String {
     if text.chars().count() <= width {

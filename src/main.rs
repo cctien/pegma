@@ -830,9 +830,13 @@ fn dispatch(
                 } else {
                     show::Detail::Compact
                 };
+                let cited_by = count.as_ref().map(metrics::Metrics::label).or_else(|| {
+                    (!metrics && scholar::identity(paper).is_some())
+                        .then(|| "— (run with --metrics)".to_owned())
+                });
                 print!(
                     "{}",
-                    show::render(root, store, c, &id, detail, &metadata, count.as_ref())?
+                    show::render(root, store, c, &id, detail, &metadata, cited_by.as_deref())?
                 );
             }
             counts.finish(metrics)?;

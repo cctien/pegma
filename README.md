@@ -79,7 +79,7 @@ pegma show dong2023_pure_message_passing --metrics
 ```
 
 Google Scholar searches for the quoted title. Terminal counts come from Semantic Scholar and can differ.
-Plain `pegma show` works offline and includes the last cached count.
+Plain `pegma show` works offline and includes browser links and the last cached count.
 Use [`pegma metrics`](guide/citations.md#citation-counts) to compare papers.
 
 ### Link the implementation

@@ -117,7 +117,13 @@ pegma show pearl --json --relative
 `show` puts the title and ID on separate lines, then shows authors and year from the preferred BibTeX entry when available,
 methods, document versions and formats, and linked code.
 The summary abbreviates lists of more than three authors. Use `--full` for every name.
+The compact summary ends with the links from `where --urls`.
+In recognized terminals, the labels are clickable OSC 8 hyperlinks.
+Pipes, files, unrecognized terminals and a nonempty `NO_COLOR` get labelled URLs in plain text.
+Plain `where` still prints only filesystem locations.
+
 Cached citation counts appear with the source and retrieval date.
+If a paper has an arXiv ID or DOI but no observation yet, the summary suggests `--metrics`.
 Use `--metrics` to [look up missing or stale counts](citations.md#citation-counts).
 `--full` adds the shelf or store, paths, source URLs, related papers, and abstract.
 In full output the paper's own files are shown relative to its directory, and the rest relative to the shelf or store.
