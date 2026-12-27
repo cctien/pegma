@@ -86,9 +86,18 @@ so unknown fields and mapping order survive every rewrite.
 `catalogue::validate` checks it after loading and before saving,
 and `catalogue::save` writes JSON-quoted flow YAML.
 
+### Library and binary
+
+`src/lib.rs` exposes read-only catalogue metadata, text queries and offline arXiv and GitHub URL parsing.
+`Catalogue` reads only the metadata needed for search. The CLI validates the complete checkout before acting on it.
+The binary uses the library's `Query`, `Arxiv` and `GitHub` directly.
+Keep argument parsing, interactive prompts, Git operations and writes in the binary.
+Public library items require Rustdoc. Run `cargo doc --locked --lib --no-deps --open` to browse the API.
+`cargo test --locked` includes documentation examples and the external API tests in `tests/library.rs`.
+
 ### From command line to command
 
-`main.rs` parses the command line, then:
+`main.rs` parses the command line defined in `cli.rs`, then:
 
 1. Applies `-C` and resolves an explicit `--store` relative to that directory.
    When a command needs a collection and none encloses the invocation directory, `shelf::search` checks the configured `shelf_paths` in order.
@@ -242,7 +251,7 @@ which drive the built binary:
 | `rename.rs`, `prune.rs` | PDF renaming and pruning                                                                     |
 | `store.rs`              | the store, overlapping shelves, refresh, citation exports, adding from a shelf, code updates |
 
-The unit tests in `src/main.rs` check that the help groups cover all commands and that Clap accepts the README command examples.
+The unit tests in `src/cli.rs` check that the help groups cover all commands and that Clap accepts the README command examples.
 The examples are parsed without running them.
 
 The integration tests run offline in temporary repositories.

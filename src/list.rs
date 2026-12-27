@@ -102,24 +102,22 @@ pub fn matching(root: &Path, catalogue: &Value, args: &List) -> Result<Vec<Strin
     if let Some(repo) = &args.repository {
         select(map(&catalogue["repositories"])?, vec![repo.clone()])?;
     }
-    let query = args.query.as_deref().map(str::to_lowercase);
+    let query = args.query.as_deref().map(pegma::Query::new);
     let methods: Vec<_> = args.method.iter().map(|m| m.to_lowercase()).collect();
     let venue = args.venue.as_deref().map(str::to_lowercase);
     let mut out = Vec::new();
     for (key, paper) in papers {
         let id = text(key)?;
         let paper_methods = strings(&paper["methods"]);
-        if let Some(q) = &query {
-            let haystack = format!(
-                "{id}\n{}\n{}\n{}",
+        if let Some(q) = &query
+            && !q.matches(
+                id,
                 text(&paper["title"])?,
-                paper_methods.join("\n"),
-                paper["venue"].as_str().unwrap_or_default()
+                &paper_methods,
+                paper["venue"].as_str(),
             )
-            .to_lowercase();
-            if !haystack.contains(q) {
-                continue;
-            }
+        {
+            continue;
         }
         if let Some(v) = &venue
             && !paper["venue"]
