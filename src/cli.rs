@@ -652,9 +652,18 @@ pub(super) fn command() -> clap::Command {
 mod tests {
     use super::*;
     #[test]
-    fn readme_examples_match_the_cli() {
-        let readme = include_str!("../README.md").replace("\\\n", " ");
-        check_examples(&readme);
+    fn guide_examples_match_the_cli() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let guides = std::fs::read_dir(root.join("guide")).unwrap();
+        for path in guides
+            .map(|entry| entry.unwrap().path())
+            .chain([root.join("README.md")])
+        {
+            if path.extension().is_some_and(|ext| ext == "md") {
+                let contents = std::fs::read_to_string(&path).unwrap();
+                check_examples(&contents.replace("\\\n", " "));
+            }
+        }
     }
 
     fn check_examples(examples: &str) {

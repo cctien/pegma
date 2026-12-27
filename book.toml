@@ -1,0 +1,10 @@
+[book]
+title = "Pegma"
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/cctien/pegma"
+
+[output.html.print]
+enable = false

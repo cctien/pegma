@@ -85,7 +85,7 @@ An optional paper `venue` string, such as `ICML 2023`, names the published versi
 
 `provisional: true` marks an ID inferred with no usable first author or year.
 It is `true` or absent, and `pegma mv` and `pegma name` remove it
-([user guide](README.md#import-from-arxiv)).
+([user guide](guide/importing.md#import-from-arxiv)).
 
 A record's identifiers decide which work it is:
 the arXiv ID, DOI, OpenReview forum, or Google Books volume its source URLs name (an arXiv DOI, `10.48550/arXiv.<id>`,
@@ -112,7 +112,7 @@ Prefer `pegma link`, `relate`, `edit`, `mv`, and `rm` over hand edits,
 since they validate before saving and keep IDs, paths, and links consistent.
 Use a clean store for code imports, GitHub attachments that change the collection, and code or PDF updates.
 Paper imports and document attachments allow uncommitted changes when they do not import code.
-The store commits each change (see the [user guide](README.md#store-and-shelves)),
+The store commits each change (see the [user guide](guide/collections.md)),
 unless it had uncommitted changes already.
 `pegma sources` also allows uncommitted changes when adding missing TeX bundles and arXiv HTML to existing PDF entries.
 All mutating commands coordinate through an advisory lock in Git's private directory.
@@ -161,7 +161,7 @@ A local shelf's `pegma.yaml` references the definition:
 
 `store` is optional and relative to the local shelf.
 The `shelf` field is required, and the manifest accepts only `store` and `shelf`.
-See [Store and shelves](README.md#store-and-shelves) for building a local shelf.
+See [Store and shelves](guide/collections.md) for building a local shelf.
 
 The shelf's `references.bib` is a Git-ignored export of the selected papers' preferred citations.
 Pegma identifies its own export by the first-line comment and writes updates atomically.
@@ -184,7 +184,7 @@ inside `directory`,
 but title edits never rename existing files automatically.
 `pegma rename-pdfs --dry-run` previews an explicit migration, including catalogue metadata updates.
 Migration preserves existing PDF parent directories and historical `original_path` fields.
-See the [migration workflow](README.md#pdf-filenames-and-migration).
+See the [migration workflow](guide/maintenance.md#pdf-filenames-and-migration).
 
 ## Removing superseded revisions
 

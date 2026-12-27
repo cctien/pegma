@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Build a searchable manual and the public API under target/site."""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = ROOT / "target"
+SITE = TARGET / "site"
+
+
+def help_text(*names):
+    # Only request help. Completion mode and the user's default store must
+    # not affect the generated reference.
+    env = dict(os.environ, NO_COLOR="1")
+    for key in ("COMPLETE", "PEGMA_STORE"):
+        env.pop(key, None)
+    return subprocess.check_output(
+        [TARGET / "debug/pegma", *names, "--help"], text=True, env=env
+    ).strip()
+
+
+def command_names(section):
+    names = re.findall(r"^  ([a-z][a-z0-9-]*) +", section, re.MULTILINE)
+    if not names:
+        raise ValueError(f"Cannot read commands from {section}")
+    return [name for name in names if name != "help"]
+
+
+def command_page(names):
+    help_output = help_text(*names)
+    body, _, examples = help_output.partition("\nExamples:\n")
+    body = body.partition("\nGlobal options:")[0].rstrip()
+    title = " ".join(names)
+    heading = "#" * len(names)
+    description, usage = body.split("\nUsage: ", 1)
+    page = f"{heading} pegma {title}\n\n{description.strip()}\n\n"
+    if examples:
+        page += (
+            f"{heading}# Examples\n\n```sh\n"
+            + "\n".join(line.strip() for line in examples.splitlines())
+            + "\n```\n\n"
+        )
+    page += f"{heading}# Usage\n\n```text\n{usage}\n```\n"
+    if "\nCommands:\n" in body:
+        children = body.split("\nCommands:\n", 1)[1].split("\n\n", 1)[0]
+        for child in command_names(children):
+            page += "\n" + command_page([*names, child])
+    elif not examples:
+        raise ValueError(f"Missing examples for {title}")
+    return page
+
+
+def reference(src):
+    # The top-level template groups commands by task. Reuse the order and
+    # descriptions that users see, including future groups.
+    overview = help_text()
+    groups, options = overview.split("\nOptions:\n", 1)
+    index = "# Command reference\n\nRun `pegma help COMMAND` for help in the terminal.\n"
+    summary = "- [Command reference](commands.md)\n"
+    _, _, *sections = groups.split("\n\n")
+    for section in sections:
+        heading, _, commands = section.partition("\n")
+        if not heading.endswith(":"):
+            raise ValueError(f"Unexpected command group: {heading}")
+        index += f"\n## {heading[:-1]}\n\n"
+        for name in command_names(commands):
+            page = command_page([name])
+            filename = f"commands/{name}.md"
+            (src / filename).write_text(page)
+            link = f"[`pegma {name}`]({filename})"
+            index += f"- {link} — {page.splitlines()[2]}\n"
+            summary += f"  - [{name}]({filename})\n"
+    if "](commands/" not in index:
+        raise ValueError("No command groups in pegma --help")
+    index += f"\n## Global options\n\n```text\n{options}\n```\n"
+    (src / "commands.md").write_text(index)
+    return summary
+
+
+class Links(HTMLParser):
+    """Collect local navigation targets from the rendered manual."""
+
+    def __init__(self, path):
+        super().__init__()
+        self.anchors = set()
+        self.links = []
+        self.feed(path.read_text())
+
+    def handle_starttag(self, tag, attrs):
+        for key, value in attrs:
+            if key == "id":
+                self.anchors.add(value)
+            if tag == "a" and key == "href" and value:
+                self.links.append(value)
+
+
+def check_links():
+    pages = {
+        path: Links(path)
+        for path in SITE.rglob("*.html")
+        if "api" not in path.relative_to(SITE).parts and path.name != "404.html"
+    }
+    for page, parsed in pages.items():
+        for href in parsed.links:
+            link = urlsplit(href)
+            if link.scheme or link.netloc:
+                continue
+            path = (page.parent / unquote(link.path)).resolve() if link.path else page
+            if not path.is_file() or (
+                link.fragment
+                and path in pages
+                and unquote(link.fragment) not in pages[path].anchors
+            ):
+                raise ValueError(f"Broken link in {page.name}: {href}")
+
+
+def main():
+    os.chdir(ROOT)
+    subprocess.run(
+        ["cargo", "build", "--locked", "--bin", "pegma", "--target-dir", TARGET], check=True
+    )
+    subprocess.run(
+        ["cargo", "doc", "--locked", "--no-deps", "--lib", "--target-dir", TARGET],
+        env=dict(os.environ, RUSTDOCFLAGS="-D warnings"),
+        check=True,
+    )
+    with tempfile.TemporaryDirectory(dir=TARGET) as directory:
+        book = Path(directory)
+        src = book / "src"
+        (src / "commands").mkdir(parents=True)
+        shutil.copy("book.toml", book)
+        for name in ("README.md", "catalogue.md", "development.md", "LICENSE", "mise.toml"):
+            shutil.copy(name, src)
+        for name in ("catalogue.md", "development.md"):
+            path = src / name
+            path.write_text(path.read_text().replace("](README.md)", "](index.html)"))
+        (src / "guide").mkdir()
+        for chapter in Path("guide").glob("*.md"):
+            shutil.copy(chapter, src / "guide")
+        summary = Path("SUMMARY.md").read_text() + reference(src)
+        summary += "\n# Contributors\n\n- [Development](development.md)\n"
+        (src / "SUMMARY.md").write_text(summary)
+        readme = src / "README.md"
+        readme.write_text(
+            readme.read_text()
+            .replace(
+                "## User guides", "## User guides\n\n[Browse every command and option](commands.md)"
+            )
+            .replace(
+                "## Rust library", "## Rust library\n\n[Browse the Rust API](api/pegma/index.html)"
+            )
+        )
+        subprocess.run(["mdbook", "build", book, "--dest-dir", SITE], check=True)
+    shutil.copytree(TARGET / "doc", SITE / "api", dirs_exist_ok=True)
+    check_links()
+    print(SITE / "index.html")
+
+
+if __name__ == "__main__":
+    main()

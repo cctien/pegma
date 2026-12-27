@@ -14,6 +14,7 @@ include = [
     "/Cargo.lock",
     "/clippy.toml",
     "/README.md",
+    "/guide/*.md",
     "/catalogue.md",
     "/development.md",
     "/LICENSE",

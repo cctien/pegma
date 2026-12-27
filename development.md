@@ -251,7 +251,7 @@ which drive the built binary:
 | `rename.rs`, `prune.rs` | PDF renaming and pruning                                                                     |
 | `store.rs`              | the store, overlapping shelves, refresh, citation exports, adding from a shelf, code updates |
 
-The unit tests in `src/cli.rs` check that the help groups cover all commands and that Clap accepts the command examples in the README and in every leaf command’s long help.
+The unit tests in `src/cli.rs` check that the help groups cover all commands and that Clap accepts the command examples in the README, the guides and every leaf command’s long help.
 The examples are parsed without running them.
 
 The integration tests run offline in temporary repositories.
@@ -270,13 +270,27 @@ Tests of failures should also check that nothing changed: the catalogue, `HEAD`,
 
 ## Documentation
 
-- `README.md` is the user guide: every command, with examples.
-  Update it with every user-visible change.
+- `README.md` introduces Pegma and walks through a first project. Keep its links to the task guides current.
+- Update the affected chapter in `guide/` with every user-visible change. List new chapters in `SUMMARY.md`.
 - Keep command summaries short for `-h`. Add details in a separate doc paragraph and give each leaf command
   a runnable example in `after_long_help` for `--help` in `src/cli.rs`.
 - `catalogue.md` is the reference for the files Pegma reads and writes.
 - This file is for developers.
   Update it when the architecture, the rules above, or the test setup change.
+
+### Build and publish the documentation
+
+Install Python 3 and mdBook 0.5.4, then run `scripts/book` from the checkout.
+Open `target/site/index.html` to read the manual or `target/site/api/pegma/index.html` for Rustdoc.
+The script builds Pegma, reads grouped help and each command's long help, stages a temporary mdBook,
+and checks local links in the generated manual. Keep generated pages out of Git.
+When changing the CLI help layout, run this build as well as the command tests.
+
+The documentation workflow checks pull requests and deploys the site from `main`.
+Select **GitHub Actions** as the publishing source in the repository's Pages settings before the first deployment.
+The manual follows `main`. The versioned public library reference on docs.rs follows crates.io releases.
+
+## Commit messages
 
 Commit subjects are short imperative sentences ("Add …", "Make …"),
 and the body says why.
