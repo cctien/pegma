@@ -4,7 +4,7 @@ Pegma is a command-line tool for keeping research papers and their reference cod
 Import a paper once, link it to its implementation, and select it for as many projects as you need.
 Each project gets a local directory of papers and code that you can search offline.
 
-[Get started](#start-a-collection) · [User guides](#user-guides) · [Rust library](#rust-library)
+[Get started](#start-a-collection) · [Manual](https://cctien.github.io/pegma/) · [User guides](#user-guides) · [Rust library](#rust-library)
 
 ## Install
 
@@ -121,7 +121,7 @@ Use `pegma list -h` for a quick reminder or `pegma list --help` for details and 
 
 ## Rust library
 
-Rust programs can search catalogue metadata and normalize arXiv and GitHub links offline.
+[The Rust API](https://docs.rs/pegma/latest/pegma/) lets programs search catalogue metadata and normalize arXiv and GitHub links offline.
 Run `cargo doc --locked --lib --no-deps --open` in a source checkout to browse the API.
 See the [developer guide](development.md) for build instructions, tests and architecture.
 

@@ -1,10 +1,11 @@
 [package]
 name = "pegma"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 description = "Manage research papers and their reference code in Git, with local collections for each project"
 repository = "https://github.com/cctien/pegma"
+homepage = "https://cctien.github.io/pegma/"
 readme = "README.md"
 keywords = ["papers", "bibliography", "research", "git", "cli"]
 categories = ["command-line-utilities", "science"]
