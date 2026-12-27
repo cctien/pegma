@@ -251,7 +251,7 @@ which drive the built binary:
 | `rename.rs`, `prune.rs` | PDF renaming and pruning                                                                     |
 | `store.rs`              | the store, overlapping shelves, refresh, citation exports, adding from a shelf, code updates |
 
-The unit tests in `src/cli.rs` check that the help groups cover all commands and that Clap accepts the README command examples.
+The unit tests in `src/cli.rs` check that the help groups cover all commands and that Clap accepts the command examples in the README and in every leaf command’s long help.
 The examples are parsed without running them.
 
 The integration tests run offline in temporary repositories.
@@ -272,6 +272,8 @@ Tests of failures should also check that nothing changed: the catalogue, `HEAD`,
 
 - `README.md` is the user guide: every command, with examples.
   Update it with every user-visible change.
+- Keep command summaries short for `-h`. Add details in a separate doc paragraph and give each leaf command
+  a runnable example in `after_long_help` for `--help` in `src/cli.rs`.
 - `catalogue.md` is the reference for the files Pegma reads and writes.
 - This file is for developers.
   Update it when the architecture, the rules above, or the test setup change.

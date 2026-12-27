@@ -37,16 +37,19 @@ pub(super) struct Cli {
 #[derive(Subcommand)]
 pub(super) enum StoreAction {
     /// Create the store in a directory (or adopt a collection) and make it the default.
+    #[command(after_long_help = "Examples:\n  pegma store init ~/Documents/bookstore")]
     Init {
         #[arg(value_name = "DIRECTORY")]
         destination: PathBuf,
     },
     /// Print the store's path.
+    #[command(after_long_help = "Examples:\n  pegma store path")]
     Path,
 }
 #[derive(Subcommand)]
 pub(super) enum ShelfAction {
     /// Create a shelf definition and build its local shelf.
+    #[command(after_long_help = "Examples:\n  pegma shelf create graph-study")]
     Create {
         /// ID for the new shelf.
         id: String,
@@ -61,6 +64,12 @@ pub(super) enum ShelfAction {
         dry_run: bool,
     },
     /// Build a local shelf from an existing definition.
+    ///
+    /// Use this on another machine after cloning the store. Only the local checkout is
+    /// created. The definition already exists in the store.
+    #[command(
+        after_long_help = "Examples:\n  pegma shelf build graph-study ./bibliotheque --dry-run"
+    )]
     Build {
         /// Shelf ID in the store.
         #[arg(add = ArgValueCandidates::new(complete::shelves))]
@@ -73,6 +82,9 @@ pub(super) enum ShelfAction {
         dry_run: bool,
     },
     /// Rename a shelf and update its registered local shelves.
+    #[command(
+        after_long_help = "Examples:\n  pegma shelf mv graph-study graph-transformers --dry-run"
+    )]
     Mv {
         /// The shelf's ID.
         #[arg(add = ArgValueCandidates::new(complete::shelves))]
@@ -84,6 +96,7 @@ pub(super) enum ShelfAction {
         dry_run: bool,
     },
     /// Remove a shelf definition with no local shelf on this machine.
+    #[command(after_long_help = "Examples:\n  pegma shelf rm scratch --dry-run")]
     Rm {
         /// The shelf's ID.
         #[arg(add = ArgValueCandidates::new(complete::shelves))]
@@ -96,6 +109,7 @@ pub(super) enum ShelfAction {
 #[derive(Subcommand)]
 pub(super) enum MethodAction {
     /// Add one or more method names to an existing paper.
+    #[command(after_long_help = "Examples:\n  pegma method add ma2023_graph_inductive_biases GRIT")]
     Add {
         /// Paper ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -108,20 +122,24 @@ pub(super) enum MethodAction {
 #[derive(Subcommand)]
 pub(super) enum Action {
     /// Report how existing paper IDs compare with IDs inferred at import.
+    #[command(after_long_help = "Examples:\n  pegma infer-ids")]
     InferIds,
     /// Migrate paper IDs, paths, and shelf selections to the title-based rule.
+    #[command(after_long_help = "Examples:\n  pegma migrate-paper-ids --dry-run")]
     MigratePaperIds {
         /// Preview the migration without changing the store.
         #[arg(long)]
         dry_run: bool,
     },
     /// Align paper directory names with their catalogue IDs.
+    #[command(after_long_help = "Examples:\n  pegma migrate-paper-directories --dry-run")]
     MigratePaperDirectories {
         /// Preview directory and link changes.
         #[arg(long)]
         dry_run: bool,
     },
     /// Migrate existing GitHub repository IDs to the owner_repository format.
+    #[command(after_long_help = "Examples:\n  pegma migrate-code-ids --dry-run")]
     MigrateCodeIds {
         /// Preview the ID and shelf changes.
         #[arg(long)]
@@ -132,6 +150,12 @@ pub(super) enum Action {
     Shelf(ShelfAction),
     /// Add store papers (with their code) to this shelf, or to the shelves named; no
     /// IDs opens a picker.
+    ///
+    /// Membership is recorded in the store. Linked code follows the selected papers. Omit
+    /// IDs in a terminal to choose papers interactively.
+    #[command(
+        after_long_help = "Examples:\n  pegma include --related grit\n  pegma include grit --shelf graph-study"
+    )]
     Include {
         /// Paper IDs in the store.
         #[arg(add = ArgValueCandidates::new(complete::store_papers))]
@@ -150,6 +174,10 @@ pub(super) enum Action {
         targets: shelf::named::Targets,
     },
     /// Remove papers or repositories from this shelf; the store keeps them.
+    ///
+    /// Use this to change shelf membership. Removing a work from the store with pegma rm
+    /// affects every shelf.
+    #[command(after_long_help = "Examples:\n  pegma exclude grass --dry-run")]
     Exclude {
         /// Paper IDs on this shelf.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -162,6 +190,10 @@ pub(super) enum Action {
         dry_run: bool,
     },
     /// Rebuild shelf files from the local store.
+    ///
+    /// This copies committed files from the local store. Local edits to generated copies can
+    /// be overwritten. Use pegma pull to fetch upstream changes first.
+    #[command(after_long_help = "Examples:\n  pegma refresh --all-shelves --dry-run")]
     Refresh {
         /// Refresh every registered local shelf of the selected store.
         #[arg(long)]
@@ -174,6 +206,9 @@ pub(super) enum Action {
         force: bool,
     },
     /// List shelves, or those that include a paper or repository.
+    #[command(
+        after_long_help = "Examples:\n  pegma shelves grit\n  pegma shelves --graph memberships"
+    )]
     Shelves {
         /// A paper or repository ID.
         #[arg(add = ArgValueCandidates::new(complete::store_papers))]
@@ -187,12 +222,17 @@ pub(super) enum Action {
     Store(StoreAction),
     /// Commit your own changes in this shelf or store, after
     /// checking them.
+    #[command(after_long_help = "Examples:\n  pegma commit -m \"Update the shelf README\"")]
     Commit {
         /// The commit message.
         #[arg(short, long)]
         message: String,
     },
     /// Fast-forward the store, then refresh the selected local shelves.
+    ///
+    /// Only the store has an upstream. Pull refuses diverged history or uncommitted changes.
+    /// To rebuild from the local store without fetching, use pegma refresh.
+    #[command(after_long_help = "Examples:\n  pegma pull --all-shelves --dry-run")]
     Pull {
         /// Refresh every registered local shelf of the selected store.
         #[arg(long)]
@@ -205,6 +245,10 @@ pub(super) enum Action {
         dry_run: bool,
     },
     /// Push the store to its Git upstream.
+    ///
+    /// From a shelf this publishes the store. Check the commits with --dry-run before
+    /// publishing.
+    #[command(after_long_help = "Examples:\n  pegma push --dry-run")]
     Push {
         /// Push commits Pegma did not make too.
         #[arg(long)]
@@ -217,6 +261,12 @@ pub(super) enum Action {
         hook: bool,
     },
     /// Show a paper's metadata, documents, and linked code repositories.
+    ///
+    /// Omit the term in a terminal to pick a paper. An exact ID takes precedence over a
+    /// method name or a unique text match.
+    #[command(
+        after_long_help = "Examples:\n  pegma show pearl --full\n  pegma show pearl --json --relative"
+    )]
     Show {
         /// Paper ID, method name, or text matching one paper; omitted opens the picker.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -235,16 +285,46 @@ pub(super) enum Action {
         relative: bool,
     },
     /// List papers, filtered by text, methods, relationships, code and documents.
+    ///
+    /// Combine filters to narrow the results. From a shelf, pass --in-store to search the
+    /// whole store. Use --ids for shell pipelines or --json for the complete records.
+    #[command(
+        after_long_help = "Examples:\n  pegma list transformer --no-code\n  pegma list --method GRIT --related-to grass\n  pegma list --published --preprint-citation --ids"
+    )]
     List(list::List),
     /// Search abstracts and saved web pages, with options for TeX sources, HTML, PDFs and code.
+    ///
+    /// The default search covers abstracts and saved web pages. Select additional sources
+    /// explicitly. Quote regular expressions to protect them from shell expansion.
+    #[command(
+        after_long_help = "Examples:\n  pegma grep 'ZINC.*MAE'\n  pegma grep --tex --code 'rrwp' grit"
+    )]
     Grep(search::Grep),
     /// Print a paper's text, from its arXiv HTML, else its TeX, else its PDF.
+    #[command(
+        after_long_help = "Examples:\n  pegma text platonic --outline\n  pegma text platonic --section 4.1"
+    )]
     Text(reading::Text),
     /// Add a paper, book, web page, or GitHub repository to the collection.
+    ///
+    /// Run inside a shelf to import into the store and include the result on that shelf.
+    /// Pass related URLs together for one work. A preview may contact metadata providers.
+    #[command(
+        after_long_help = "Examples:\n  pegma add https://arxiv.org/abs/2309.00976 --dry-run\n  pegma add https://arxiv.org/abs/2305.17310 --method DotHash\n  pegma add https://github.com/manzilzaheer/DeepSets"
+    )]
     Add(Box<add::Add>),
     /// Add a document or GitHub repository to an existing paper.
+    #[command(
+        after_long_help = "Examples:\n  pegma attach grit https://proceedings.mlr.press/v202/ma23c.html --version \"ICML 2023\""
+    )]
     Attach(attach::Attach),
     /// Print citations as one bibliography, or upgrade arXiv citations to venue records.
+    ///
+    /// Without IDs, export the current selection. To review published citations before
+    /// changing the store, combine --upgrade with --dry-run.
+    #[command(
+        after_long_help = "Examples:\n  pegma bib grit spse\n  pegma bib --upgrade --dry-run"
+    )]
     Bib {
         /// Add the published citation and prefer it, preserving all previous versions.
         #[arg(long)]
@@ -272,12 +352,16 @@ pub(super) enum Action {
         ids: Vec<String>,
     },
     /// Suggest GitHub repositories mentioned in abstracts and TeX sources, offline.
+    #[command(after_long_help = "Examples:\n  pegma find-code ncn grass")]
     FindCode {
         /// Paper IDs; omitted means papers without linked code.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
         ids: Vec<String>,
     },
     /// Open a paper's PDF, its code in $VISUAL, or its pages in the browser.
+    #[command(
+        after_long_help = "Examples:\n  pegma open grit --code\n  pegma open pencil --published"
+    )]
     Open {
         /// Paper ID, method name, or text naming papers; omitted opens the picker.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -286,22 +370,29 @@ pub(super) enum Action {
         what: locate::What,
     },
     /// Print where a paper is: its directory and code, or its PDFs or web pages.
+    #[command(
+        after_long_help = "Examples:\n  pegma where mplp --pdf\n  pegma where deepsets --urls --json"
+    )]
     Where(locate::Where),
     /// Summarize pending work, including upstream code, citations and warnings.
+    #[command(after_long_help = "Examples:\n  pegma status --offline")]
     Status {
         /// Skip upstream Git checks.
         #[arg(long)]
         offline: bool,
     },
     /// Show citations between collection papers and frequently cited missing papers.
+    #[command(after_long_help = "Examples:\n  pegma graph grit gssc --missing 5")]
     Graph(graph::Graph),
     /// Validate the catalogue, then warn about citations and stray files, offline.
+    #[command(after_long_help = "Examples:\n  pegma check --strict")]
     Check {
         /// Exit with status 1 when there are warnings.
         #[arg(long)]
         strict: bool,
     },
     /// Find published versions of arXiv papers and record their DOIs.
+    #[command(after_long_help = "Examples:\n  pegma venues --dry-run")]
     Venues {
         /// Report findings without changing catalogue.yaml.
         #[arg(long)]
@@ -311,6 +402,7 @@ pub(super) enum Action {
         ids: Vec<String>,
     },
     /// Link a paper to a registered repository.
+    #[command(after_long_help = "Examples:\n  pegma link grass GRIT --role official")]
     Link {
         /// Paper ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -323,6 +415,7 @@ pub(super) enum Action {
         role: Option<repository::Role>,
     },
     /// Remove a paper's link to a repository; the repository stays registered.
+    #[command(after_long_help = "Examples:\n  pegma unlink grass GRIT")]
     Unlink {
         /// Paper ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -332,6 +425,7 @@ pub(super) enum Action {
         repository: String,
     },
     /// Add papers to a paper's related list.
+    #[command(after_long_help = "Examples:\n  pegma relate grass grit gssc --both")]
     Relate {
         /// Paper ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -344,6 +438,7 @@ pub(super) enum Action {
         both: bool,
     },
     /// Remove relationships between papers, in both directions.
+    #[command(after_long_help = "Examples:\n  pegma unrelate grass gssc")]
     Unrelate {
         /// Paper ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -356,12 +451,14 @@ pub(super) enum Action {
     #[command(subcommand)]
     Method(MethodAction),
     /// Edit a paper's catalogue record in $VISUAL or $EDITOR, validated before saving.
+    #[command(after_long_help = "Examples:\n  pegma edit grit")]
     Edit {
         /// Paper ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
         paper: String,
     },
     /// Recompute a paper's ID from its metadata and update its directory and catalogue paths.
+    #[command(after_long_help = "Examples:\n  pegma mv pencil --dry-run")]
     Mv {
         /// The paper's ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -374,12 +471,17 @@ pub(super) enum Action {
         dry_run: bool,
     },
     /// Keep provisional IDs, which Pegma chose, as they are; `mv` renames one instead.
+    #[command(after_long_help = "Examples:\n  pegma name vaswani2017_attention_is_all")]
     Name {
         /// Paper IDs.
         #[arg(required = true, add = ArgValueCandidates::new(complete::papers))]
         ids: Vec<String>,
     },
     /// Merge a paper catalogued twice into one: files, documents, sources and links.
+    ///
+    /// The first paper keeps its ID and title. References and shelf selections follow the
+    /// merged record. Preview the changes in a clean checkout.
+    #[command(after_long_help = "Examples:\n  pegma merge grass greener-grass --dry-run")]
     Merge {
         /// The paper that stays, with its ID and title.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -392,6 +494,10 @@ pub(super) enum Action {
         dry_run: bool,
     },
     /// Remove a paper, its directory and references to it.
+    ///
+    /// This affects the store and all shelf definitions. To remove a paper from just one
+    /// shelf, use pegma exclude.
+    #[command(after_long_help = "Examples:\n  pegma rm siggate-gt --code --dry-run")]
     Rm {
         /// Paper ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
@@ -404,6 +510,7 @@ pub(super) enum Action {
         dry_run: bool,
     },
     /// Move the store's code to upstream default branches, commit, and refresh the shelf.
+    #[command(after_long_help = "Examples:\n  pegma code --dry-run")]
     Code {
         /// Report the updates without making them.
         #[arg(long)]
@@ -413,6 +520,7 @@ pub(super) enum Action {
         ids: Vec<String>,
     },
     /// Remove older arXiv PDFs when a newer revision is already local, offline.
+    #[command(after_long_help = "Examples:\n  pegma prune-pdfs --dry-run")]
     PrunePdfs {
         /// Preview removals and link updates without writing files.
         #[arg(long)]
@@ -422,6 +530,7 @@ pub(super) enum Action {
         ids: Vec<String>,
     },
     /// Rename catalogued PDFs and update their catalogue records, offline.
+    #[command(after_long_help = "Examples:\n  pegma rename-pdfs --dry-run")]
     RenamePdfs {
         /// Preview all path and metadata changes without writing files.
         #[arg(long)]
@@ -431,6 +540,10 @@ pub(super) enum Action {
         ids: Vec<String>,
     },
     /// Check arXiv and OpenReview for missing or newer PDFs.
+    ///
+    /// With no IDs, check this shelf or the full store when run there. Previews can contact
+    /// providers and update the private cache.
+    #[command(after_long_help = "Examples:\n  pegma update-papers --dry-run")]
     UpdatePapers {
         /// Check for updates without downloading PDFs or changing the catalogue.
         #[arg(long)]
@@ -440,6 +553,7 @@ pub(super) enum Action {
         ids: Vec<String>,
     },
     /// Download missing TeX sources and arXiv HTML for catalogued arXiv PDFs.
+    #[command(after_long_help = "Examples:\n  pegma sources --dry-run")]
     Sources {
         /// Report the missing sources without downloading them.
         #[arg(long)]
@@ -448,8 +562,8 @@ pub(super) enum Action {
         #[arg(add = ArgValueCandidates::new(complete::papers))]
         ids: Vec<String>,
     },
-    /// Print the shell script that enables completion, e.g.
-    /// `pegma completion fish > ~/.config/fish/completions/pegma.fish`.
+    /// Print the shell script that enables completion.
+    #[command(after_long_help = "Examples:\n  pegma completion fish")]
     Completion {
         /// The shell.
         #[arg(value_parser = clap::builder::PossibleValuesParser::new(Shells::builtins().names()))]
@@ -540,13 +654,44 @@ mod tests {
     #[test]
     fn readme_examples_match_the_cli() {
         let readme = include_str!("../README.md").replace("\\\n", " ");
-        for line in readme.lines().filter(|line| line.starts_with("pegma ")) {
+        check_examples(&readme);
+    }
+
+    fn check_examples(examples: &str) {
+        for line in examples
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("pegma "))
+        {
             let words = shlex::split(line).unwrap_or_else(|| panic!("Unbalanced quotes in {line}"));
             let args = words
                 .iter()
                 .take_while(|word| !matches!(word.as_str(), "|" | ">"));
             Cli::try_parse_from(args).unwrap_or_else(|error| panic!("{line}\n{error}"));
         }
+    }
+
+    #[test]
+    fn long_help_examples_match_the_cli() {
+        fn visit(cmd: &mut clap::Command) {
+            if cmd.get_name() == "help" {
+                return;
+            }
+            if !cmd.has_subcommands() {
+                let help = cmd.render_long_help().to_string();
+                assert!(
+                    help.contains("  pegma "),
+                    "Missing example for {}",
+                    cmd.get_name()
+                );
+                check_examples(&help);
+                assert!(!cmd.render_help().to_string().contains("Examples:"));
+            }
+            for sub in cmd.get_subcommands_mut() {
+                visit(sub);
+            }
+        }
+        visit(&mut command());
     }
 
     #[test]
