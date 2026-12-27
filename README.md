@@ -4,10 +4,6 @@ Pegma is a command-line tool for keeping research papers and their reference cod
 Import a paper once, link it to its implementation, and select it for as many projects as you need.
 Each project gets a local directory of papers and code that you can search offline.
 
-**Pegma is pre-stable.**
-Minor releases during 0.x may change commands and file formats.
-There is no target date for 1.0.
-
 This README is the user guide.
 The [catalogue format](catalogue.md) describes the files Pegma reads and writes.
 To work on Pegma itself, see the [developer guide](development.md).
@@ -27,6 +23,8 @@ cargo install --locked --path .
 ```
 
 To install a published release from crates.io, run `cargo install --locked pegma`.
+
+During 0.x, minor releases may introduce breaking changes to commands and file formats.
 
 ## Start a collection
 
