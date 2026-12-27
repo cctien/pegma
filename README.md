@@ -14,14 +14,14 @@ Pegma uses Git for storage, curl for downloads, and Poppler's `pdfinfo` and `pdf
 Git LFS handles files of 50 MiB or more.
 Opening papers uses `xdg-open`, and Chromium or Google Chrome can render web pages before import.
 
-From a source checkout, run the following command.
+Install from crates.io with Cargo.
 
 ```sh
-cargo install --locked --path .
+cargo install --locked pegma
 ```
 
-This README and the online manual follow `main`. The examples below include unreleased commands.
-For the published release, run `cargo install --locked pegma` and follow the [0.1.1 guide](https://github.com/cctien/pegma/tree/v0.1.1#readme).
+From a source checkout, run `cargo install --locked --path .`.
+The online manual follows `main`. See the [0.2.0 guide](https://github.com/cctien/pegma/tree/v0.2.0#readme) for this release.
 
 During 0.x, minor releases may introduce breaking changes to commands and file formats.
 
@@ -123,7 +123,7 @@ Previews can contact providers. For an offline summary, run `pegma status --offl
 
 ## Moving from 0.1.1
 
-| Previous command | On `main` |
+| Pegma 0.1.1 | Pegma 0.2.0 |
 | --- | --- |
 | `where` with local file options | `paths` with the same options |
 | `where --urls` | `links` |
