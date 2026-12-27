@@ -18,6 +18,8 @@ The optional query matches IDs, titles, methods, and venues without regard to ca
 Combine filters to narrow the results. Use `--ids` to pass the selected papers to another command.
 
 Use `--json` to print the matching records.
+To order a filtered list by citation count, run `pegma list transformer --sort citations`.
+This uses [cached counts](citations.md#citation-counts) and leaves papers with unknown counts last.
 
 `grep` searches abstracts, printed as `<id>:abstract:<text>`, and saved web pages,
 case-insensitively unless `--case-sensitive` is given, printing `<path>:<line>:<text>`.
@@ -88,18 +90,35 @@ or with `--code` its repositories.
 In a shelf, paths point to the shelf's copies,
 whereas with `--in-store` they point to the store.
 
+### Google Scholar
+
+```sh
+pegma open grit --google-scholar
+pegma where grit --google-scholar
+```
+
+Both commands construct a Google Scholar search for the quoted catalogue title.
+A title search can return multiple results, especially when different works share a title.
+`where` prints the URL offline. `open` sends it to your browser.
+Use `--web` for the paper's recorded landing page.
+
 ### Show
 
 ```sh
 pegma show pearl
 pegma show pearl --full
+pegma show pearl --metrics
 pegma show --id
 pegma show pearl --id
 pegma show pearl --json
 pegma show pearl --json --relative
 ```
 
-`show` puts the title and ID on separate lines, then lists methods, document versions and available formats, and linked code.
+`show` puts the title and ID on separate lines, then shows authors and year from the preferred BibTeX entry when available,
+methods, document versions and formats, and linked code.
+The summary abbreviates lists of more than three authors. Use `--full` for every name.
+Cached citation counts appear with the source and retrieval date.
+Use `--metrics` to [look up missing or stale counts](citations.md#citation-counts).
 `--full` adds the shelf or store, paths, source URLs, related papers, and abstract.
 In full output the paper's own files are shown relative to its directory, and the rest relative to the shelf or store.
 `--id` prints one ID followed by a newline.
@@ -112,7 +131,8 @@ sources and related papers, and the catalogue record itself under `record`.
 A PDF with TeX source carries `tex: {directory, main}`:
 the extracted directory, and the file that is the paper (the top-level file arXiv's `00README.json` names,
 else the top-level `.tex` file that starts a document; `null` when none does).
-It works offline and changes nothing.
+The `authors` array, `year` and `metrics` are separate from the BibTeX history in `citations`.
+Only `--metrics` can contact Semantic Scholar. It never edits the catalogue.
 
 ### Where
 
@@ -137,7 +157,7 @@ By default it prints the paper's directory, which holds its PDFs, citation, and 
 followed by its linked code directories.
 It exits with 1 when nothing matches or the paper has none of what was asked for.
 
-`--urls` prints the work's title, then its recorded web sources and linked repositories with labels.
+`--urls` prints the work's title, then its recorded web sources, a Google Scholar search and linked repositories with labels.
 It uses a landing page when available, with a direct PDF URL as a fallback, and deduplicates equivalent URLs.
 It reads the catalogue offline, so a URL can still require signing in.
 With `--json`, it returns `id`, `title`, and `urls`, an array of objects with `label` and `url`.

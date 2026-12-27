@@ -15,6 +15,7 @@ use std::{
 /// arXiv asks for at most one request every three seconds, over one connection.
 const ARXIV_INTERVAL: Duration = Duration::from_secs(3);
 static ARXIV_LAST: Mutex<Option<Instant>> = Mutex::new(None);
+static SCHOLAR_LAST: Mutex<Option<Instant>> = Mutex::new(None);
 static OPENREVIEW_LAST: Mutex<Option<Instant>> = Mutex::new(None);
 
 thread_local! {
@@ -89,6 +90,7 @@ pub(crate) fn pace(url: &str) {
     let updating = UPDATE_REQUESTS.get();
     let (last, interval) = match host {
         "arxiv.org" | "www.arxiv.org" | "export.arxiv.org" => (&ARXIV_LAST, ARXIV_INTERVAL),
+        "api.semanticscholar.org" => (&SCHOLAR_LAST, Duration::from_secs(1)),
         "api2.openreview.net" | "api.openreview.net" if updating => {
             (&OPENREVIEW_LAST, Duration::from_secs(1))
         }

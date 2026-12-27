@@ -46,19 +46,6 @@ pub struct Citations {
     pub unknown: Vec<String>,
 }
 
-/// The Semantic Scholar identifier for a paper: its arXiv ID, else a recorded DOI.
-pub fn identity(paper: &Value) -> Option<String> {
-    if let Some(id) = paper_id(paper) {
-        return Some(format!("arXiv:{id}"));
-    }
-    paper["sources"].as_mapping()?.values().find_map(|url| {
-        match bib::Venue::parse(url.as_str()?)? {
-            bib::Venue::Doi(doi) => Some(format!("DOI:{doi}")),
-            bib::Venue::Bibtex(_) | bib::Venue::Pmlr(_) | bib::Venue::OpenReview(_) => None,
-        }
-    })
-}
-
 /// Match reference records to collection papers by arXiv ID or DOI.
 pub fn resolve(catalogue: &Value, records: &[(String, serde_json::Value)]) -> Result<Citations> {
     let mut by_id = BTreeMap::new();
@@ -164,7 +151,7 @@ pub fn graph(root: &Path, c: &mut Value, args: Graph) -> Result<()> {
     let mut requests = Vec::new();
     let mut unidentified = Vec::new();
     for (key, paper) in map(&c["papers"])? {
-        match identity(paper) {
+        match scholar::identity(paper) {
             Some(id) => {
                 keys.push(text(key)?.to_owned());
                 requests.push(id);
@@ -301,8 +288,14 @@ mod tests {
             a: {title: "Title of A", sources: {arxiv: "https://arxiv.org/abs/2309.00976"}, related: []},
             b: {sources: {arxiv: "https://arxiv.org/abs/2305.17310"}, related: [a]},
             k: {sources: {published_version: "https://doi.org/10.1145/X"}, related: []}}}"#).unwrap();
-        assert_eq!(identity(&c["papers"]["a"]).unwrap(), "arXiv:2309.00976");
-        assert_eq!(identity(&c["papers"]["k"]).unwrap(), "DOI:10.1145/X");
+        assert_eq!(
+            scholar::identity(&c["papers"]["a"]).unwrap(),
+            "arXiv:2309.00976"
+        );
+        assert_eq!(
+            scholar::identity(&c["papers"]["k"]).unwrap(),
+            "DOI:10.1145/X"
+        );
         let refs = |items: &[(&str, &str, Option<&str>)]| {
             serde_json::json!({"references": items.iter().map(|(pid, title, arxiv)| serde_json::json!({
                 "paperId": pid, "title": title, "year": 2021,

@@ -69,6 +69,19 @@ pegma open dong2023_pure_message_passing
 
 Run `pegma open` without a paper in a terminal to choose one interactively.
 
+### Check citations
+
+Open Google Scholar in your browser or get a citation count in the terminal.
+
+```sh
+pegma open dong2023_pure_message_passing --google-scholar
+pegma show dong2023_pure_message_passing --metrics
+```
+
+Google Scholar searches for the quoted title. Terminal counts come from Semantic Scholar and can differ.
+Plain `pegma show` works offline and includes the last cached count.
+Use [`pegma metrics`](guide/citations.md#citation-counts) to compare papers.
+
 ### Link the implementation
 
 Preview the repository import, then attach it to the paper. Code imports require a clean store.

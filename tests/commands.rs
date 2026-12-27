@@ -79,6 +79,9 @@ impl Fixture {
 url=''
 for arg in "$@"; do case "$arg" in https://*) url="$arg" ;; esac; done
 case "$url" in
+    *semanticscholar*fields=citationCount*)
+        cat >> "$PEGMA_TEST_ROOT/fixtures/requests"
+        cat "$PEGMA_TEST_ROOT/fixtures/counts.json" ;;
     *semanticscholar*fields=venue*) cat "$PEGMA_TEST_ROOT/fixtures/venues.json" ;;
     *semanticscholar*references*) cat "$PEGMA_TEST_ROOT/fixtures/references.json" ;;
     *) cat "$PEGMA_TEST_ROOT/fixtures/feed.xml" ;;
@@ -326,11 +329,12 @@ fn where_urls_prints_the_work_title_and_distinct_browser_links() {
     fs::write(&path, serde_yaml::to_string(&catalogue).unwrap()).unwrap();
 
     let arxiv = "https://arxiv.org/abs/2305.17310";
+    let scholar = "https://scholar.google.com/scholar?q=%22Paper+A%22";
     let code = "https://github.com/owner/r";
     assert_eq!(
         f.ok(&["where", "A", "--urls"]),
         format!(
-            "Paper A\n  arXiv          {arxiv}\n  NeurIPS 2017   {proceedings}\n  Official code  {code}\n"
+            "Paper A\n  arXiv           {arxiv}\n  NeurIPS 2017    {proceedings}\n  Google Scholar  {scholar}\n  Official code   {code}\n"
         )
     );
     let output: serde_json::Value =
@@ -342,13 +346,14 @@ fn where_urls_prints_the_work_title_and_distinct_browser_links() {
             "urls": [
                 {"label": "arXiv", "url": arxiv},
                 {"label": "NeurIPS 2017", "url": proceedings},
+                {"label": "Google Scholar", "url": scholar},
                 {"label": "Official code", "url": code}
             ]
         })
     );
     assert_eq!(
         f.ok(&["where", "A", "--urls", "--null"]),
-        format!("{arxiv}\0{proceedings}\0{code}\0")
+        format!("{arxiv}\0{proceedings}\0{scholar}\0{code}\0")
     );
     for flag in ["--web", "--code", "--pdf", "--relative"] {
         assert!(
@@ -356,6 +361,44 @@ fn where_urls_prints_the_work_title_and_distinct_browser_links() {
             "{flag}"
         );
     }
+}
+
+#[test]
+fn scholar_targets_share_a_quoted_encoded_search() {
+    let f = Fixture::new();
+    let mut c = f.catalogue();
+    c["papers"]["b"]["title"] = "A & B: C++ #1? α".into();
+    fs::write(
+        f.root().join("catalogue.yaml"),
+        serde_json::to_string(&c).unwrap(),
+    )
+    .unwrap();
+    let url = "https://scholar.google.com/scholar?q=%22A+%26+B%3A+C%2B%2B+%231%3F+%CE%B1%22";
+    assert_eq!(
+        f.ok(&["where", "B", "--google-scholar"]),
+        format!("{url}\n")
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&f.ok(&["where", "b", "--google-scholar", "--json"])).unwrap();
+    assert_eq!(json["locations"][0], url);
+    f.ok(&["open", "C++", "--google-scholar"]);
+    assert_eq!(f.opened(), [url]);
+    for command in ["open", "where"] {
+        for flag in ["--web", "--pdf", "--code", "--html", "--tex", "--published"] {
+            assert_eq!(
+                f.run(&[command, "a", "--google-scholar", flag])
+                    .status
+                    .code(),
+                Some(2)
+            );
+        }
+    }
+    assert_eq!(
+        f.run(&["where", "b", "--urls", "--google-scholar"])
+            .status
+            .code(),
+        Some(2)
+    );
 }
 
 #[test]
@@ -591,4 +634,130 @@ fn legacy_citations_migrate_on_preference_and_histories_survive_merge() {
         f.ok(&["bib", "--version", "preprint-2", "a"])
             .contains("Paper b")
     );
+}
+
+#[test]
+fn citation_counts_are_explicit_cached_and_sortable() {
+    let f = Fixture::new();
+    let root = f.root();
+    let response = root.join("fixtures/counts.json");
+    let log = root.join("fixtures/requests");
+    fs::write(&response, r#"[{"citationCount":0},{"citationCount":34}]"#).unwrap();
+    let plain = f.ok(&["show", "a"]);
+    assert!(plain.contains("Authors: Ada Lovelace\nYear: 2024"));
+    assert!(!plain.contains("Cited by:"));
+    f.ok(&["metrics", "--offline"]);
+    assert_eq!(
+        f.run(&["metrics", "--offline", "--refresh"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(
+        f.run(&["show", "--id", "--metrics", "a"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(f.run(&["metrics", "a", "paper"]).status.code(), Some(2));
+    assert!(!log.exists());
+    let rows: serde_json::Value =
+        serde_json::from_str(&f.ok(&["metrics", "A", "paper b", "--sort", "citations", "--json"]))
+            .unwrap();
+    assert_eq!(rows[0]["id"], "b");
+    assert_eq!(rows[0]["metrics"]["provider"], "Semantic Scholar");
+    assert_eq!(rows[0]["metrics"]["citation_count"], 34);
+    assert_eq!(rows[0]["metrics"]["stale"], false);
+    assert_eq!(rows[1]["metrics"]["citation_count"], 0);
+    let requests = fs::read_to_string(&log).unwrap();
+    assert!(requests.contains("arXiv:2305.17310") && requests.contains("arXiv:2309.00976"));
+    assert_eq!(requests.matches("data =").count(), 1);
+    assert!(
+        f.ok(&["show", "a"])
+            .contains("Cited by: 0 (Semantic Scholar")
+    );
+    assert!(f.ok(&["show", "b", "--metrics"]).contains("Cited by: 34"));
+    let shown: serde_json::Value = serde_json::from_str(&f.ok(&["show", "b", "--json"])).unwrap();
+    assert_eq!(shown["authors"], serde_json::json!(["Ada Lovelace"]));
+    assert_eq!(shown["year"], 2024);
+    assert_eq!(shown["metrics"], rows[0]["metrics"]);
+    assert!(!shown["citations"].is_null());
+    assert_eq!(f.ok(&["list", "--sort", "citations", "--ids"]), "b\na\n");
+    assert_eq!(f.ok(&["list", "--ids"]), "a\nb\n");
+    assert_eq!(fs::read_to_string(log).unwrap(), requests);
+    fs::write(response, r#"[{"citationCount":99}]"#).unwrap();
+    assert!(f.ok(&["metrics", "a", "--refresh"]).contains("99"));
+    assert_eq!(f.ok(&["list", "--sort", "citations", "--ids"]), "a\nb\n");
+}
+
+#[test]
+fn failed_metric_requests_preserve_old_counts_and_the_checkout() {
+    let f = Fixture::new();
+    let root = f.root();
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap()
+            .stdout
+    };
+    let head = git(&["rev-parse", "HEAD"]);
+    let before = f.catalogue();
+    let response = root.join("fixtures/counts.json");
+    let cache = root.join(".git/pegma/semantic-scholar.json");
+    fs::write(&response, r#"[{"citationCount":42}]"#).unwrap();
+    assert!(f.ok(&["show", "a", "--metrics"]).contains("Cited by: 42"));
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+    old["arXiv:2305.17310"]["checked_at"] = 1.into();
+    let bytes = serde_json::to_vec(&old).unwrap();
+    fs::write(&cache, &bytes).unwrap();
+    assert!(f.ok(&["show", "a"]).contains("1970-01-01, stale"));
+    for invalid in [
+        r#"[{"citationCount":"N/A"}]"#,
+        "[null]",
+        "[]",
+        "bad response",
+    ] {
+        fs::write(&response, invalid).unwrap();
+        let out = f.run(&["metrics", "a", "--json"]);
+        assert!(!out.status.success());
+        let stale: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(stale[0]["metrics"]["citation_count"], 42);
+        assert_eq!(stale[0]["metrics"]["stale"], true);
+        assert_eq!(fs::read(&cache).unwrap(), bytes);
+    }
+    fs::remove_file(&response).unwrap();
+    let out = f.run(&["show", "a", "--metrics"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Cited by: 42"));
+    assert_eq!(fs::read(cache).unwrap(), bytes);
+    assert_eq!(f.catalogue(), before);
+    assert_eq!(git(&["rev-parse", "HEAD"]), head);
+    assert!(git(&["status", "--porcelain"]).is_empty());
+}
+
+#[test]
+fn metrics_use_doi_when_needed_and_keep_unknown_distinct_from_zero() {
+    let f = Fixture::new();
+    let root = f.root();
+    let mut c = f.catalogue();
+    c["papers"]["a"]["sources"] = serde_json::json!({"doi":"https://doi.org/10.1145/X"});
+    c["papers"]["b"]["sources"] = serde_json::json!({});
+    fs::write(
+        root.join("catalogue.yaml"),
+        serde_json::to_string(&c).unwrap(),
+    )
+    .unwrap();
+    fs::write(root.join("fixtures/counts.json"), "[null]").unwrap();
+    let rows: serde_json::Value = serde_json::from_str(&f.ok(&["metrics", "--json"])).unwrap();
+    assert!(rows[0]["metrics"]["citation_count"].is_null());
+    assert!(rows[0]["metrics"]["retrieved"].is_string());
+    assert!(rows[1]["metrics"].is_null());
+    assert!(
+        f.ok(&["show", "a", "--metrics"])
+            .contains("Cited by: unknown")
+    );
+    let out = f.run(&["show", "b", "--metrics"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("arXiv ID or DOI"));
+    let log = fs::read_to_string(root.join("fixtures/requests")).unwrap();
+    assert!(log.contains("DOI:10.1145/X"));
+    assert_eq!(log.matches("data =").count(), 1);
 }

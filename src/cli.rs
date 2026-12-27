@@ -265,7 +265,7 @@ pub(super) enum Action {
     /// Omit the term in a terminal to pick a paper. An exact ID takes precedence over a
     /// method name or a unique text match.
     #[command(
-        after_long_help = "Examples:\n  pegma show pearl --full\n  pegma show pearl --json --relative"
+        after_long_help = "Examples:\n  pegma show pearl --full\n  pegma show grit --metrics\n  pegma show pearl --json --relative"
     )]
     Show {
         /// Paper ID, method name, or text matching one paper; omitted opens the picker.
@@ -280,10 +280,21 @@ pub(super) enum Action {
         /// Print only the resolved or selected paper ID.
         #[arg(long = "id", group = "show_format")]
         id_only: bool,
+        /// Fetch missing or week-old Semantic Scholar counts. Otherwise use only the local cache.
+        #[arg(long, conflicts_with = "id_only")]
+        metrics: bool,
         /// With --json, print paths relative to the collection root.
         #[arg(long, requires = "json")]
         relative: bool,
     },
+    /// Compare citation counts from Semantic Scholar.
+    ///
+    /// Fetch missing or week-old counts by arXiv ID or DOI. Omit terms for
+    /// this shelf, or use --in-store to include the entire collection.
+    #[command(
+        after_long_help = "Examples:\n  pegma metrics grit grass\n  pegma metrics --offline --sort citations\n  pegma metrics --refresh --json"
+    )]
+    Metrics(crate::metrics::Args),
     /// List papers, filtered by text, methods, relationships, code and documents.
     ///
     /// Combine filters to narrow the results. From a shelf, pass --in-store to search the
@@ -360,7 +371,7 @@ pub(super) enum Action {
     },
     /// Open a paper's PDF, its code in $VISUAL, or its pages in the browser.
     #[command(
-        after_long_help = "Examples:\n  pegma open grit --code\n  pegma open pencil --published"
+        after_long_help = "Examples:\n  pegma open grit --code\n  pegma open pencil --published\n  pegma open grit --google-scholar"
     )]
     Open {
         /// Paper ID, method name, or text naming papers; omitted opens the picker.
@@ -371,7 +382,7 @@ pub(super) enum Action {
     },
     /// Print where a paper is: its directory and code, or its PDFs or web pages.
     #[command(
-        after_long_help = "Examples:\n  pegma where mplp --pdf\n  pegma where deepsets --urls --json"
+        after_long_help = "Examples:\n  pegma where mplp --pdf\n  pegma where grit --google-scholar\n  pegma where deepsets --urls --json"
     )]
     Where(locate::Where),
     /// Summarize pending work, including upstream code, citations and warnings.
@@ -576,7 +587,7 @@ const GROUPS: [(&str, &[&str]); 7] = [
     (
         "Reading",
         &[
-            "show", "text", "list", "open", "where", "grep", "graph", "bib",
+            "show", "text", "list", "metrics", "open", "where", "grep", "graph", "bib",
         ],
     ),
     ("Adding", &["add", "attach", "find-code"]),

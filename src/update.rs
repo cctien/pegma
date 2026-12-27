@@ -5,11 +5,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, fs, path::Path};
 
 const FRESH_FOR: u64 = 24 * 60 * 60;
 const BATCH_SIZE: usize = 50;
@@ -517,16 +513,7 @@ pub(crate) fn run(root: &Path, catalogue: &mut Value, dry: bool, ids: Vec<String
     if arxiv.is_empty() && openreview.is_empty() {
         return Ok(true);
     }
-    let git_dir = crate::run(
-        root,
-        &[
-            "git",
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-        ],
-    )?;
-    let directory = PathBuf::from(git_dir.trim()).join("pegma");
+    let directory = crate::git::private_dir(root)?;
     fs::create_dir_all(&directory)?;
     let lock = fs::OpenOptions::new()
         .read(true)

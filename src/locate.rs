@@ -33,6 +33,9 @@ pub struct What {
     /// Online instead of local: the paper's web page, or with --code its repositories.
     #[arg(long, conflicts_with_all = ["pdf", "published", "tex", "html"])]
     pub web: bool,
+    /// Search Google Scholar for the paper's quoted title.
+    #[arg(long, group = "what", conflicts_with = "web")]
+    pub google_scholar: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -44,6 +47,7 @@ pub enum Target {
     Tex,
     Html,
     Web,
+    GoogleScholar,
     Repositories,
 }
 impl What {
@@ -54,6 +58,10 @@ impl What {
                 web: true,
                 ..
             } => Target::Repositories,
+            What {
+                google_scholar: true,
+                ..
+            } => Target::GoogleScholar,
             What { web: true, .. } => Target::Web,
             What { pdf: true, .. } => Target::Pdf,
             What {
@@ -305,6 +313,10 @@ pub fn lines(record: &serde_json::Value, target: Target) -> Result<Vec<String>> 
                 .filter(|_| recorded.is_empty())
                 .map(|id| format!("https://arxiv.org/html/{id}"));
             (recorded.into_iter().chain(latest).collect(), "arXiv HTML")
+        }
+        Target::GoogleScholar => {
+            let title = record["title"].as_str().context("Missing paper title")?;
+            return Ok(vec![crate::urls::google_scholar(title)?]);
         }
         Target::Web => (one("web"), "web page"),
         Target::Repositories => (each("code", "url", false), "linked code"),

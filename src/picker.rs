@@ -338,7 +338,12 @@ pub(super) fn open(
             }
             xdg_open(lines.last().context("No HTML")?.as_ref())?;
         }
-        Target::Default | Target::Pdf | Target::Published | Target::Web | Target::Repositories => {
+        Target::Default
+        | Target::Pdf
+        | Target::Published
+        | Target::Web
+        | Target::GoogleScholar
+        | Target::Repositories => {
             for url in lines {
                 xdg_open(url.as_ref())?;
             }

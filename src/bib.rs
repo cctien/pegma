@@ -11,7 +11,49 @@ pub struct Entry {
     /// Lowercase field names with their exact source value, e.g. `{Title}` or `aug`.
     pub fields: Vec<(String, String)>,
 }
+/// Missing or unreadable BibTeX must not hide the rest of the paper.
+#[derive(Default)]
+pub struct Metadata {
+    pub authors: Vec<String>,
+    pub year: Option<u16>,
+}
+
+impl Metadata {
+    pub fn read(root: &Path, paper: &Value) -> Self {
+        let Some(entry) = preferred(root, paper) else {
+            return Self::default();
+        };
+        let year = entry
+            .get("year")
+            .or_else(|| entry.get("date"))
+            .and_then(|date| date.get(..4)?.parse().ok());
+        Self {
+            authors: entry.authors(),
+            year,
+        }
+    }
+}
+
+/// Best-effort metadata for display and matching. Mutating operations validate separately.
+pub(crate) fn preferred(root: &Path, paper: &Value) -> Option<Entry> {
+    let path = local(root, paper["citation"].as_str()?).ok()?;
+    entries(&fs::read_to_string(path).ok()?)
+        .ok()?
+        .into_iter()
+        .next()
+}
+
 impl Entry {
+    pub(crate) fn authors(&self) -> Vec<String> {
+        self.get("author")
+            .unwrap_or_default()
+            .split(" and ")
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
     pub fn get(&self, name: &str) -> Option<String> {
         self.fields
             .iter()

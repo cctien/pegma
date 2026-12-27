@@ -133,7 +133,7 @@ Pull fast-forwards the store before rebuilding the selected shelves, and push pu
 | Area | Modules |
 | --- | --- |
 | Catalogue and storage | `catalogue`, `identity`, `documents`, `git`, `lfs`, `net` |
-| Import and metadata | `add`, `attach`, `arxiv`, `openreview`, `doi`, `dagstuhl`, `pmlr`, `books`, `web`, `scholar`, `venues` |
+| Import and metadata | `add`, `attach`, `arxiv`, `openreview`, `doi`, `dagstuhl`, `pmlr`, `books`, `web`, `scholar`, `metrics`, `venues` |
 | Paper files and records | `edit`, `infer_ids`, `merge`, `update`, `papers`, `source`, `html`, `rename`, `prune`, `bib`, `citations` |
 | Code | `repository`, `submodule`, `code`, `findcode` |
 | Store and shelves | `store`, `shelf`, `shelf::definitions`, `shelf::named`, `shelf::graph`, `shelf::search`, `mirror`, `maintenance`, `publish` |
@@ -180,6 +180,10 @@ Every module starts with a `//!` comment saying what it is responsible for.
    `status --offline`, `check`, and the picker never touch the network, and only `pegma push` pushes.
    `update-papers` shares its provider observations, request cooldowns, and advisory lock across
    the store's checkouts through Git's common directory. Preview may record that private state.
+   `metrics` and `show --metrics` request citation counts through `scholar` by arXiv ID or DOI.
+   The latest observations live in `pegma/semantic-scholar.json` in the store's common Git directory.
+   A separate advisory lock serializes refreshes. Readers see complete batches through atomic file replacement.
+   Ordinary `show`, `list --sort citations` and `metrics --offline` never refresh the cache.
    The one other fetch is `web`'s, in which a headless Chromium-family browser renders a web page,
    since pages built by scripts arrive empty through curl.
 7. **Shelves are generated.**
@@ -247,7 +251,7 @@ which drive the built binary:
 | ----------------------- | -------------------------------------------------------------------------------------------- |
 | `workflow.rs`           | importing a paper with its code, attach, citation upgrades, queries                          |
 | `import.rs`             | arXiv imports, the picker, bad PDFs, concurrent writers, paper updates, sources              |
-| `commands.rs`           | venues, the citation graph, status, open targets, catalogue edits                            |
+| `commands.rs`           | venues, the citation graph, cached counts, status, open targets, catalogue edits                            |
 | `rename.rs`, `prune.rs` | PDF renaming and pruning                                                                     |
 | `store.rs`              | the store, overlapping shelves, refresh, citation exports, adding from a shelf, code updates |
 

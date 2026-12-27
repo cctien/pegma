@@ -14,6 +14,15 @@ struct Link {
     url: String,
 }
 
+/// Scholar's exact-title search works without a provider-specific record ID.
+pub(crate) fn google_scholar(title: &str) -> Result<String> {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut url = Url::parse("https://scholar.google.com/scholar")?;
+    url.query_pairs_mut()
+        .append_pair("q", &format!(r#""{}""#, title.replace('"', "")));
+    Ok(url.into())
+}
+
 fn web_url(raw: &str) -> Option<Url> {
     let parsed = Url::parse(raw.trim()).ok()?;
     if !matches!(parsed.scheme(), "http" | "https")
@@ -122,6 +131,13 @@ fn links(catalogue: &Value, paper: &Value) -> Result<Vec<Link>> {
             links.push(link);
         }
     }
+    let search = google_scholar(text(&paper["title"])?)?;
+    if seen.insert(search.clone()) {
+        links.push(Link {
+            label: "Google Scholar".into(),
+            url: search,
+        });
+    }
     let repositories = map(&catalogue["repositories"])?;
     for implementation in seq(&paper["implementations"])? {
         let repository = text(&implementation["repository"])?;
@@ -160,10 +176,6 @@ pub(crate) fn print(catalogue: &Value, id: &str, json: bool, nul: bool) -> Resul
     let paper = &catalogue["papers"][id];
     let title = text(&paper["title"])?;
     let urls = links(catalogue, paper)?;
-    if urls.is_empty() {
-        eprintln!("{id} has no recorded web URLs");
-        return Ok(1);
-    }
     let mut out = std::io::stdout().lock();
     if json {
         serde_json::to_writer_pretty(

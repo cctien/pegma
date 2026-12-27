@@ -262,12 +262,8 @@ fn families(authors: &[String]) -> Vec<String> {
 }
 /// The authors a record's citation names.
 fn cited_authors(root: &Path, paper: &Value) -> Vec<String> {
-    paper["citation"]
-        .as_str()
-        .and_then(|path| fs::read_to_string(local(root, path).ok()?).ok())
-        .and_then(|body| bib::entries(&body).ok()?.into_iter().next())
-        .and_then(|entry| entry.get("author"))
-        .map(|names| names.split(" and ").map(str::to_owned).collect())
+    bib::preferred(root, paper)
+        .map(|entry| entry.authors())
         .unwrap_or_default()
 }
 /// The catalogued work that one with this title, identifiers, edition and authors

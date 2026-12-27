@@ -14,6 +14,9 @@ use std::{fs, path::Path};
 pub struct List {
     /// Case-insensitive text matched against paper IDs, titles, methods and venues.
     pub query: Option<String>,
+    /// Sort by cached Semantic Scholar counts, highest first, without network access.
+    #[arg(long, value_name = "ORDER")]
+    pub sort: Option<crate::metrics::Order>,
     /// Venue text (case-insensitive), e.g. "ICML" or "NeurIPS 2024".
     #[arg(long)]
     pub venue: Option<String>,
@@ -172,8 +175,19 @@ pub fn matching(root: &Path, catalogue: &Value, args: &List) -> Result<Vec<Strin
     Ok(out)
 }
 
-pub fn list(root: &Path, catalogue: &Value, args: List, layout: Layout) -> Result<String> {
-    let ids = matching(root, catalogue, &args)?;
+pub fn list(
+    root: &Path,
+    store: &Path,
+    catalogue: &Value,
+    args: List,
+    layout: Layout,
+) -> Result<String> {
+    let mut ids = matching(root, catalogue, &args)?;
+    if let Some(crate::metrics::Order::Citations) = args.sort {
+        let counts = crate::metrics::lookup(store, catalogue, &ids, crate::metrics::Mode::Offline);
+        counts.sort(catalogue, &mut ids);
+        counts.finish(true)?;
+    }
     if args.ids {
         return Ok(ids.iter().map(|id| format!("{id}\n")).collect());
     }
@@ -266,7 +280,14 @@ mod tests {
         let (dir, mut c) = fixture();
         c["papers"]["c"]["methods"] = serde_yaml::from_str("[c]").unwrap();
         assert_eq!(
-            list(dir.path(), &c, List::default(), Layout::default()).unwrap(),
+            list(
+                dir.path(),
+                dir.path(),
+                &c,
+                List::default(),
+                Layout::default()
+            )
+            .unwrap(),
             "a  Link prediction (NCN)  [1 PDF, code]\n\
              b  Graph transformers (GRIT)  [ICML 2023, 1 PDF, published, no code]\n\
              c  Other  [no PDF, no code]\n"
@@ -372,13 +393,21 @@ mod tests {
             )
             .is_err()
         );
-        let table = list(dir.path(), &c, List::default(), Layout::default()).unwrap();
+        let table = list(
+            dir.path(),
+            dir.path(),
+            &c,
+            List::default(),
+            Layout::default(),
+        )
+        .unwrap();
         assert!(table.contains("a  Link prediction (NCN)  [1 PDF, code]"));
         assert!(
             table.contains("b  Graph transformers (GRIT)  [ICML 2023, 1 PDF, published, no code]")
         );
         let json: serde_json::Value = serde_json::from_str(
             &list(
+                dir.path(),
                 dir.path(),
                 &c,
                 List {

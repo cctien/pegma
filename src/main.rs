@@ -30,6 +30,7 @@ mod list;
 mod locate;
 mod maintenance;
 mod merge;
+mod metrics;
 mod mirror;
 mod net;
 mod openreview;
@@ -87,6 +88,7 @@ fn effect(action: &Action) -> Effect {
     match action {
         Action::Show { .. }
         | Action::InferIds
+        | Action::Metrics(_)
         | Action::List(_)
         | Action::Grep(_)
         | Action::Text(_)
@@ -783,6 +785,7 @@ fn dispatch(
             json,
             full,
             id_only,
+            metrics,
             relative,
         } => {
             let (status, id) = if id_only {
@@ -795,9 +798,30 @@ fn dispatch(
             };
             if id_only {
                 println!("{id}");
-            } else if json {
+                return Ok(add::Added::default());
+            }
+            let paper = &c["papers"][&id];
+            let metadata = bib::Metadata::read(root, paper);
+            let counts = metrics::lookup(
+                store,
+                c,
+                std::slice::from_ref(&id),
+                if metrics {
+                    metrics::Mode::Auto
+                } else {
+                    metrics::Mode::Offline
+                },
+            );
+            let count = counts.get(paper);
+            if metrics && scholar::identity(paper).is_none() {
+                eprintln!("{id}: citation lookup needs a recorded arXiv ID or DOI");
+            }
+            if json {
                 let mut record = locate::record(root, c, &id, relative)?;
                 let history = citations::History::load(root, &c["papers"][&id])?;
+                record["authors"] = serde_json::json!(metadata.authors);
+                record["year"] = serde_json::json!(metadata.year);
+                record["metrics"] = serde_json::json!(count);
                 record["citations"] = serde_json::from_slice(&history.render()?)?;
                 println!("{}", serde_json::to_string_pretty(&record)?);
             } else {
@@ -806,10 +830,18 @@ fn dispatch(
                 } else {
                     show::Detail::Compact
                 };
-                print!("{}", show::render(root, store, c, &id, detail)?);
+                print!(
+                    "{}",
+                    show::render(root, store, c, &id, detail, &metadata, count.as_ref())?
+                );
             }
+            counts.finish(metrics)?;
         }
-        Action::List(args) => print!("{}", list::list(root, c, args, term::Layout::stdout())?),
+        Action::Metrics(args) => metrics::run(root, store, c, args)?,
+        Action::List(args) => print!(
+            "{}",
+            list::list(root, store, c, args, term::Layout::stdout())?
+        ),
         Action::Grep(args) => {
             let status = search::grep(root, store, c, args, term::Layout::stdout())?;
             if status != 0 {

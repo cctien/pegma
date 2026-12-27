@@ -2,6 +2,20 @@
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path, process::Command};
 
+/// Pegma's private state shared by all worktrees of this repository.
+pub(crate) fn private_dir(root: &Path) -> Result<std::path::PathBuf> {
+    let git_dir = run(
+        root,
+        &[
+            "git",
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        ],
+    )?;
+    Ok(Path::new(git_dir.trim()).join("pegma"))
+}
+
 pub(crate) fn run(root: &Path, args: &[&str]) -> Result<String> {
     let output = Command::new(args[0])
         .args(&args[1..])

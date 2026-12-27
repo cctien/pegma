@@ -1,5 +1,5 @@
 //! Read-only view of a paper and its resolved catalogue relationships.
-use super::{map, seq, store::tilde, text};
+use super::{bib::Metadata, map, seq, store::tilde, text};
 use anyhow::{Context, Result};
 use serde_yaml::Value;
 use std::{fmt::Write, path::Path};
@@ -30,6 +30,8 @@ pub fn render(
     catalogue: &Value,
     id: &str,
     detail: Detail,
+    metadata: &Metadata,
+    metrics: Option<&crate::metrics::Metrics>,
 ) -> Result<String> {
     let papers = map(&catalogue["papers"])?;
     crate::catalogue::require(papers, "paper", id)?;
@@ -48,6 +50,21 @@ pub fn render(
                 plain(&tilde(store))
             )?;
         }
+    }
+    if !metadata.authors.is_empty() {
+        let authors = &metadata.authors;
+        let names = if !full && authors.len() > 3 {
+            format!("{} et al.", authors[0])
+        } else {
+            authors.join(", ")
+        };
+        writeln!(out, "Authors: {}", plain(&names))?;
+    }
+    if let Some(year) = metadata.year {
+        writeln!(out, "Year: {year}")?;
+    }
+    if let Some(counts) = metrics {
+        writeln!(out, "Cited by: {}", counts.label())?;
     }
     let methods = list(&paper["methods"])?;
     if !methods.is_empty() {
@@ -239,6 +256,8 @@ mod tests {
             &c,
             "pearl",
             Detail::Full,
+            &Metadata::default(),
+            None,
         )
         .unwrap();
         for expected in [
@@ -262,6 +281,8 @@ mod tests {
                 &c,
                 "Pearl-PE",
                 Detail::Full,
+                &Metadata::default(),
+                None,
             )
             .unwrap_err()
             .to_string()
@@ -277,6 +298,8 @@ mod tests {
             &c,
             "paper",
             Detail::Full,
+            &Metadata::default(),
+            None,
         )
         .unwrap();
         assert!(out.contains("pegma update-papers paper"));

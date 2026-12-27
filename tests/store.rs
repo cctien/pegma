@@ -2284,3 +2284,56 @@ printf '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>https://arxiv.org/a
     assert_eq!(all_requests.lines().count(), 2);
     assert!(all_requests.contains("id_list=2211.15899&"));
 }
+
+#[test]
+fn metrics_follow_shelf_selection_but_share_the_store_cache() {
+    let f = Fixture::new();
+    let (store, shelf) = f.shelf();
+    f.ok(&shelf, &["exclude", "b"]);
+    let other = f.restored_shelf("also-a");
+    let bin = f.path("bin");
+    fs::create_dir(&bin).unwrap();
+    let curl = bin.join("curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+case "$*" in *test-secret*) exit 1;; esac
+cat >> "$REQUESTS"
+printf '[{"citationCount":13}]'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut paths = vec![bin];
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let run = |dir: &Path, args: &[&str]| {
+        let out = f
+            .command(dir, args)
+            .env("PATH", std::env::join_paths(&paths).unwrap())
+            .env("REQUESTS", f.path("requests"))
+            .env("SEMANTIC_SCHOLAR_API_KEY", "test-secret")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let selected: serde_json::Value =
+        serde_json::from_str(&run(&shelf, &["metrics", "--json"])).unwrap();
+    assert_eq!(selected.as_array().unwrap().len(), 1);
+    assert!(run(&other, &["show", "a", "--metrics"]).contains("Cited by: 13"));
+    let all: serde_json::Value = serde_json::from_str(&run(
+        &shelf,
+        &["--in-store", "metrics", "--offline", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(all.as_array().unwrap().len(), 2);
+    assert_eq!(all[0], selected[0]);
+    assert!(run(&store, &["show", "a"]).contains("Cited by: 13"));
+    let requests = fs::read_to_string(f.path("requests")).unwrap();
+    assert_eq!(requests.matches("x-api-key: test-secret").count(), 1);
+    assert!(store.join(".git/pegma/semantic-scholar.json").exists());
+    assert!(!shelf.join(".git/pegma/semantic-scholar.json").exists());
+    for dir in [&store, &shelf, &other] {
+        assert!(f.git(dir, &["status", "--porcelain"]).is_empty());
+    }
+}

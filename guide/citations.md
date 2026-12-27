@@ -65,6 +65,40 @@ so `git diff` shows exactly what changed.
 Repeating an import deduplicates identical records.
 Paper merges retain both histories, and directory renames carry history files with them.
 
+## Citation counts
+
+```sh
+pegma show grit --metrics
+pegma metrics grit grass
+pegma metrics --sort citations
+pegma metrics --in-store --refresh
+pegma metrics --offline --json
+```
+
+Use `show --metrics` for a paper summary or `metrics` for a table of papers, years, counts, dates and venues.
+Each term must uniquely identify one paper by ID, method or text. Without terms, `metrics` checks the current
+shelf or, in the store, the whole collection. Use `--in-store` to check the full store from a shelf.
+
+Counts cover citing works indexed by Semantic Scholar, including works outside your collection.
+Google Scholar can show different counts. To check there, run `pegma open grit --google-scholar`.
+For links among papers you already have, use [the citation graph](#citation-graph).
+
+Pegma sends arXiv IDs or, when absent, recorded DOIs to Semantic Scholar.
+A paper without either identifier is skipped. Set `SEMANTIC_SCHOLAR_API_KEY` if you have an API key.
+The store and its local shelves share a private cache. Counts never enter Git history.
+
+- `metrics` and `show --metrics` fetch missing observations and those at least seven days old.
+- `metrics --refresh` checks even recent observations. To refresh a single paper, run `pegma metrics grit --refresh`.
+- `metrics --offline`, ordinary `show` and `list --sort citations` use only cached data.
+- `--sort citations` puts larger counts first. Unknown counts follow zero.
+- An em dash means unavailable. An asterisk marks a stale date. If a request fails, Pegma prints available data,
+  reports the error on stderr and exits with a nonzero status.
+
+`metrics --json` returns an array of objects with `id`, `year`, `venue` and `metrics`.
+The same `metrics` field in `show --json` holds the provider, `citation_count`, UTC retrieval date
+(`retrieved`) and `stale` flag. A missing observation gives `metrics: null`.
+When Semantic Scholar found no match, the dated observation has `citation_count: null`.
+
 ## Citation graph
 
 ```sh
