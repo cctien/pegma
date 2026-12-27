@@ -367,6 +367,51 @@ fn links_prints_the_work_title_and_distinct_browser_links() {
         f.ok(&["links", "A", "--null"]),
         format!("{arxiv}\0{proceedings}\0{scholar}\0{code}\0")
     );
+    let full = f.ok(&["show", "A", "--full"]);
+    assert!(full.contains(labelled.strip_prefix("Paper A\n").unwrap()));
+    assert!(full.contains("b — Paper B"));
+    assert!(full.contains("git@github.com:owner/r.git"));
+    for url in [
+        scholar,
+        code,
+        proceedings,
+        arxiv,
+        "https://example.org/published.pdf",
+        "https://arxiv.org/pdf/2305.17310v2",
+        "https://arxiv.org/html/2305.17310",
+    ] {
+        assert_eq!(
+            full.lines().filter(|line| line.ends_with(url)).count(),
+            1,
+            "{full}"
+        );
+    }
+    for args in [&["paths", "a"][..], &["paths", "a", "--pdf"]] {
+        for path in f.ok(args).lines() {
+            assert!(full.contains(path), "{full}");
+        }
+    }
+    for relative in [false, true] {
+        let read = |command| {
+            let mut args = vec![command, "A", "--json"];
+            if relative {
+                args.push("--relative");
+            }
+            serde_json::from_str::<serde_json::Value>(&f.ok(&args)).unwrap()
+        };
+        let record = read("show");
+        assert_eq!(record["urls"], output["urls"]);
+        assert_eq!(record["locations"], read("paths")["locations"]);
+        assert_eq!(
+            record["additional_urls"],
+            serde_json::json!([
+                {"label":"PDF","url":"https://arxiv.org/pdf/2305.17310v2"},
+                {"label":"PDF","url":"https://example.org/published.pdf"},
+                {"label":"HTML (unverified)","url":"https://arxiv.org/html/2305.17310"}
+            ])
+        );
+    }
+    assert!(!root.join("fixtures/requests").exists());
     for flag in ["--web", "--tex", "--published", "--relative"] {
         assert!(!f.run(&["links", "A", flag]).status.success(), "{flag}");
     }
@@ -682,6 +727,13 @@ fn citation_counts_are_explicit_cached_and_sortable() {
             .contains("Cited by: 0 (Semantic Scholar")
     );
     assert!(f.ok(&["show", "b", "--metrics"]).contains("Cited by: 34"));
+    for args in [
+        &["show", "b", "--full"][..],
+        &["show", "b", "--full", "--metrics"],
+    ] {
+        let full = f.ok(args);
+        assert!(full.contains("Cited by: 34") && full.contains("Google Scholar"));
+    }
     let shown: serde_json::Value = serde_json::from_str(&f.ok(&["show", "b", "--json"])).unwrap();
     assert_eq!(shown["authors"], serde_json::json!(["Ada Lovelace"]));
     assert_eq!(shown["year"], 2024);

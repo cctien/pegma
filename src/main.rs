@@ -819,6 +819,11 @@ fn dispatch(
             if json {
                 let mut record = locate::record(root, c, &id, relative)?;
                 let history = citations::History::load(root, &c["papers"][&id])?;
+                let links = urls::full(c, paper)?;
+                record["urls"] = serde_json::to_value(links.urls)?;
+                record["additional_urls"] = serde_json::to_value(links.additional_urls)?;
+                record["locations"] =
+                    serde_json::to_value(locate::lines(&record, locate::Target::Default)?)?;
                 record["authors"] = serde_json::json!(metadata.authors);
                 record["year"] = serde_json::json!(metadata.year);
                 record["metrics"] = serde_json::json!(count);

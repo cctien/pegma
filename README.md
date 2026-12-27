@@ -64,10 +64,12 @@ You can use a unique part of the title or ID in place of the full ID.
 
 ```sh
 pegma list "message passing"
+pegma show dong2023_pure_message_passing --full
 pegma text dong2023_pure_message_passing --outline
 pegma open dong2023_pure_message_passing
 ```
 
+Use `show --full` for metadata, absolute paths, browser links and the abstract in one offline view.
 Run `pegma open` without a paper in a terminal to choose one interactively.
 
 ### Check citations

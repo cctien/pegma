@@ -9,7 +9,7 @@ use std::{collections::BTreeSet, io::Write};
 use url::Url;
 
 #[derive(Serialize)]
-struct Link {
+pub(crate) struct Link {
     label: String,
     url: String,
 }
@@ -207,6 +207,74 @@ fn links(catalogue: &Value, paper: &Value) -> Result<Vec<Link>> {
         }
     }
     Ok(links)
+}
+
+/// Keep the default list identical to `links --json`. Other selectors can
+/// expose destinations that the default list folds into a landing page.
+pub(crate) struct Full {
+    pub urls: Vec<Link>,
+    pub additional_urls: Vec<Link>,
+}
+
+impl Full {
+    pub fn contains(&self, url: &str) -> bool {
+        self.urls
+            .iter()
+            .chain(&self.additional_urls)
+            .any(|link| link.url == url)
+    }
+
+    pub fn render(&self) -> String {
+        let mut out = labelled(&self.urls);
+        if !self.additional_urls.is_empty() {
+            out.push_str("\nAdditional links:\n");
+            out.push_str(&labelled(&self.additional_urls));
+        }
+        out
+    }
+
+    fn add(&mut self, label: &str, url: String) {
+        if web_url(&url).is_some() && !self.contains(&url) {
+            self.additional_urls.push(Link {
+                label: label.into(),
+                url,
+            });
+        }
+    }
+}
+
+pub(crate) fn full(catalogue: &Value, paper: &Value) -> Result<Full> {
+    let mut result = Full {
+        urls: links(catalogue, paper)?,
+        additional_urls: Vec::new(),
+    };
+    if let Some(page) = picker::web_url(paper) {
+        result.add("Paper", page);
+    }
+    for url in identifiers(paper, true) {
+        result.add("arXiv", url);
+    }
+    for url in identifiers(paper, false) {
+        result.add("DOI", url);
+    }
+    for url in pdfs(paper)? {
+        result.add("PDF", url);
+    }
+    let mut recorded = false;
+    for doc in seq(&paper["documents"])? {
+        if let Some(url) = doc["html"]["url"].as_str() {
+            result.add("HTML", url.into());
+            recorded = true;
+        }
+    }
+    if !recorded && let Some(id) = crate::paper_id(paper) {
+        result.add("HTML (unverified)", latest_html(&id));
+    }
+    Ok(result)
+}
+
+pub(crate) fn latest_html(id: &str) -> String {
+    format!("https://arxiv.org/html/{id}")
 }
 
 fn labelled(urls: &[Link]) -> String {

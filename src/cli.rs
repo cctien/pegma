@@ -266,16 +266,16 @@ pub(super) enum Action {
     /// method name or a unique text match. The summary includes browser links and cached
     /// citation counts. Only --metrics can contact Semantic Scholar.
     #[command(
-        after_long_help = "Examples:\n  pegma show pearl --full\n  pegma show grit --metrics\n  pegma show pearl --json --relative"
+        after_long_help = "Examples:\n  pegma show pearl --full\n  pegma show grit --full --metrics\n  pegma show pearl --json --relative"
     )]
     Show {
         /// Paper ID, method name, or text matching one paper; omitted opens the picker.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
         term: Option<String>,
-        /// Print everything as JSON, with the paper's paths resolved.
+        /// Print the full record as JSON, including resolved paths and labelled URLs.
         #[arg(long, group = "show_format")]
         json: bool,
-        /// Print details, including paths, sources and the abstract.
+        /// Show all authors, absolute paths, browser and download links, related papers and the abstract.
         #[arg(long, group = "show_format")]
         full: bool,
         /// Print only the resolved or selected paper ID.

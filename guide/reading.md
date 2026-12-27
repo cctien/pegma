@@ -102,7 +102,7 @@ Use `links --paper` to print the paper's preferred page or `open --web` to visit
 ```sh
 pegma show pearl
 pegma show pearl --full
-pegma show pearl --metrics
+pegma show pearl --full --metrics
 pegma show --id
 pegma show pearl --id
 pegma show pearl --json
@@ -119,8 +119,15 @@ Pipes, files, unrecognized terminals and a nonempty `NO_COLOR` get labelled URLs
 Cached citation counts appear with the source and retrieval date.
 If a paper has an arXiv ID or DOI but no observation yet, the summary suggests `--metrics`.
 Use `--metrics` to [look up missing or stale counts](citations.md#citation-counts).
-`--full` adds the shelf or store, paths, source URLs, related papers, and abstract.
-In full output the paper's own files are shown relative to its directory, and the rest relative to the shelf or store.
+
+Use `show --full` to see metadata, files and web links together.
+It shows absolute paths for the paper directory, citation, documents, TeX sources and code.
+On a shelf these point to its copies. Pass `--in-store` to see the originals.
+The links appear as visible URLs you can copy. Extra destinations include direct PDF downloads
+and arXiv HTML when available. An unverified HTML link points to the latest revision when no HTML URL is recorded.
+Other recorded sources, related papers and the abstract follow.
+Add `--metrics` to refresh missing or stale counts.
+
 `--id` prints one ID followed by a newline.
 Without a term, pick a paper interactively.
 With an explicit term, a missing or ambiguous match reports an error on stderr with empty stdout.
@@ -131,6 +138,8 @@ sources and related papers, and the catalogue record itself under `record`.
 A PDF with TeX source carries `tex: {directory, main}`:
 the extracted directory, and the file that is the paper (the top-level file arXiv's `00README.json` names,
 else the top-level `.tex` file that starts a document; `null` when none does).
+The `locations` array matches `paths --json` with the same path options.
+The `urls` array matches `links --json`. The `additional_urls` array uses the same `label` and `url` fields for extra destinations.
 The `authors` array, `year` and `metrics` are separate from the BibTeX history in `citations`.
 Only `--metrics` can contact Semantic Scholar. It never edits the catalogue.
 

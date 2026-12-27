@@ -92,18 +92,10 @@ pub fn render(
     } else if let Some(venue) = paper["venue"].as_str() {
         writeln!(out, "Venue: {}", plain(venue))?;
     }
-    let directory = text(&paper["directory"])?;
-    // Paths inside the paper's directory are shown relative to it.
-    let inside = |path: &str| {
-        plain(
-            path.strip_prefix(directory)
-                .and_then(|rest| rest.strip_prefix('/'))
-                .unwrap_or(path),
-        )
-    };
+    let path = |file: &str| plain(&root.join(file).to_string_lossy());
     if full {
-        writeln!(out, "Directory: {}", plain(directory))?;
-        writeln!(out, "Citation: {}", inside(text(&paper["citation"])?))?;
+        writeln!(out, "Directory: {}", path(text(&paper["directory"])?))?;
+        writeln!(out, "Citation: {}", path(text(&paper["citation"])?))?;
     }
 
     let documents = seq(&paper["documents"])?;
@@ -118,7 +110,7 @@ pub fn render(
         }
         for document in documents {
             if full {
-                full_document(&mut out, root, document, &inside)?;
+                full_document(&mut out, root, document, &path)?;
             } else {
                 writeln!(out, "  {}", compact_document(document)?)?;
             }
@@ -145,26 +137,34 @@ pub fn render(
             let repo = map(&catalogue["repositories"])?
                 .get(repo_id)
                 .with_context(|| format!("Unknown repository: {repo_id}"))?;
-            writeln!(out, "    {}", plain(text(&repo["path"])?))?;
-            writeln!(out, "    {}", plain(text(&repo["url"])?))?;
+            writeln!(out, "    {}", path(text(&repo["path"])?))?;
+            let remote = text(&repo["url"])?;
+            if remote != crate::picker::browse_url(remote) {
+                writeln!(out, "    Remote: {}", plain(remote))?;
+            }
         }
     }
     if let Some(status) = status {
         writeln!(out, "  {}", plain(status))?;
     }
+    writeln!(out, "\nLinks:")?;
     if !full {
-        writeln!(out, "\nLinks:")?;
         out.push_str(&crate::urls::for_show(catalogue, paper)?);
         return Ok(out);
     }
 
-    writeln!(out, "\nSources:")?;
-    let sources = map(&paper["sources"])?;
-    if sources.is_empty() {
-        writeln!(out, "  None recorded.")?;
-    }
-    for (kind, url) in sources {
-        writeln!(out, "  {}: {}", plain(text(kind)?), plain(text(url)?))?;
+    let links = crate::urls::full(catalogue, paper)?;
+    out.push_str(&links.render());
+    let mut heading = false;
+    for (kind, url) in map(&paper["sources"])? {
+        let url = text(url)?;
+        if !links.contains(url) {
+            if !heading {
+                writeln!(out, "\nOther sources:")?;
+                heading = true;
+            }
+            writeln!(out, "  {}: {}", plain(text(kind)?), plain(url))?;
+        }
     }
     let related = seq(&paper["related"])?;
     if !related.is_empty() {
@@ -221,12 +221,12 @@ fn full_document(
     output: &mut String,
     root: &Path,
     document: &Value,
-    inside: &impl Fn(&str) -> String,
+    resolved: &impl Fn(&str) -> String,
 ) -> Result<()> {
     writeln!(
         output,
         "  {} — {}",
-        inside(text(&document["path"])?),
+        resolved(text(&document["path"])?),
         version_label(document)?
     )?;
     if let Some(path) = document["tex_source"]["path"].as_str() {
@@ -240,17 +240,14 @@ fn full_document(
             Some(main) => writeln!(
                 output,
                 "    TeX source: {} (main {})",
-                inside(path),
-                plain(&main.to_string_lossy())
+                resolved(path),
+                plain(&on_disk.join(main).to_string_lossy())
             )?,
-            None => writeln!(output, "    TeX source: {}", inside(path))?,
+            None => writeln!(output, "    TeX source: {}", resolved(path))?,
         }
     }
-    if let Some(url) = document["html"]["url"].as_str() {
-        match document["html"]["path"].as_str() {
-            Some(path) => writeln!(output, "    HTML: {} ({})", plain(url), inside(path))?,
-            None => writeln!(output, "    HTML: {} (online)", plain(url))?,
-        }
+    if let Some(path) = document["html"]["path"].as_str() {
+        writeln!(output, "    HTML text: {}", resolved(path))?;
     }
     Ok(())
 }
@@ -276,10 +273,10 @@ mod tests {
             "code/Pearl-PE",
             "Pearl-PE (official)",
             "Store: /collection",
-            "Directory: papers/pearl\n",
-            "Citation: citation.bib\n",
-            "  preprint-v1.pdf — arXiv v1\n",
-            "  published.pdf — published\n",
+            "Directory: /collection/papers/pearl\n",
+            "Citation: /collection/papers/pearl/citation.bib\n",
+            "  /collection/papers/pearl/preprint-v1.pdf — arXiv v1\n",
+            "  /collection/papers/pearl/published.pdf — published\n",
             "https://arxiv.org/abs/2502.01122",
             "rfp — Random Feature Propagation",
         ] {

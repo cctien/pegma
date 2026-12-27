@@ -185,6 +185,27 @@ fn cli_preview_import_duplicate_and_picker() {
         shown["pdfs"][0]["tex"]["main"],
         format!("{directory}/main.tex")
     );
+    let full = f.run(&["show", "example2023_a_b_random", "--full"]);
+    success(&full);
+    let full = String::from_utf8(full.stdout).unwrap();
+    assert!(
+        full.contains(
+            &f.root()
+                .join(directory)
+                .join("main.tex")
+                .display()
+                .to_string()
+        )
+    );
+    assert!(full.contains("https://arxiv.org/html/2305.17310v2"));
+    assert!(!full.contains("unverified"));
+    assert!(
+        shown["additional_urls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["url"].as_str() == html["url"].as_str())
+    );
     let tex = f.run(&["paths", "example2023_a_b_random", "--tex", "--relative"]);
     success(&tex);
     assert_eq!(

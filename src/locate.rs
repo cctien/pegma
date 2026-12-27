@@ -353,7 +353,7 @@ pub fn lines(record: &serde_json::Value, target: Target) -> Result<Vec<String>> 
             let latest = record["arxiv"]
                 .as_str()
                 .filter(|_| recorded.is_empty())
-                .map(|id| format!("https://arxiv.org/html/{id}"));
+                .map(crate::urls::latest_html);
             (recorded.into_iter().chain(latest).collect(), "arXiv HTML")
         }
         Target::GoogleScholar => {

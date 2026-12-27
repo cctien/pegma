@@ -358,6 +358,16 @@ fn adding_method_names_updates_the_local_shelf_and_deduplicates_retries() {
     );
 
     let heads = [&store, &shelf].map(|root| f.git(root, &["rev-parse", "HEAD"]));
+    for (root, args) in [
+        (&shelf, &["show", "fermat", "--full"][..]),
+        (&store, &["show", "fermat", "--full", "--in-store"]),
+    ] {
+        let full = f.ok(&shelf, args);
+        assert!(
+            full.contains(&format!("Directory: {}", root.join("papers/a").display())),
+            "{full}"
+        );
+    }
     let duplicate = f.ok(&shelf, &["method", "add", "a", "fErMaT", "proof search"]);
     assert!(duplicate.contains("already recorded"), "{duplicate}");
     let error = f.err(&shelf, &["method", "add", "a", "New", "  "]);
