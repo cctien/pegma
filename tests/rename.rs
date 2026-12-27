@@ -90,7 +90,7 @@ fn cli_preview_selection_migration_picker_and_repeat() {
         serde_yaml::to_string(&c).unwrap(),
     )
     .unwrap();
-    let pick = ok(run(root, &["where", "a", "--pdf", "--relative"]));
+    let pick = ok(run(root, &["paths", "a", "--pdf", "--relative"]));
     assert_eq!(
         pick.trim(),
         "papers/a/Example - A Study - preprint - arXiv 1706.03762v7.pdf"

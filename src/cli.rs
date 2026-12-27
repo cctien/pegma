@@ -1,5 +1,5 @@
 //! Define the command hierarchy, grouped help and completion candidates.
-use crate::{add, attach, complete, graph, list, locate, reading, repository, search, shelf};
+use crate::{add, attach, complete, graph, list, locate, reading, search, shelf};
 use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::{ArgValueCandidates, env::Shells};
 use std::path::PathBuf;
@@ -325,9 +325,9 @@ pub(super) enum Action {
         after_long_help = "Examples:\n  pegma add https://arxiv.org/abs/2309.00976 --dry-run\n  pegma add https://arxiv.org/abs/2305.17310 --method DotHash\n  pegma add https://github.com/manzilzaheer/DeepSets"
     )]
     Add(Box<add::Add>),
-    /// Add a document or GitHub repository to an existing paper.
+    /// Add a document or repository to an existing paper.
     #[command(
-        after_long_help = "Examples:\n  pegma attach grit https://proceedings.mlr.press/v202/ma23c.html --version \"ICML 2023\""
+        after_long_help = "Examples:\n  pegma attach grass GRIT --role official\n  pegma attach grit https://proceedings.mlr.press/v202/ma23c.html --version \"ICML 2023\""
     )]
     Attach(attach::Attach),
     /// Print citations as one bibliography, or upgrade arXiv citations to venue records.
@@ -381,11 +381,22 @@ pub(super) enum Action {
         #[command(flatten)]
         what: locate::What,
     },
-    /// Print where a paper is: its directory and code, or its PDFs or web pages.
+    /// Print local paths for a paper and its code.
+    ///
+    /// By default, print the paper directory followed by its code directories.
+    /// Select one target to print only those paths.
     #[command(
-        after_long_help = "Examples:\n  pegma where mplp --pdf\n  pegma where grit --google-scholar\n  pegma where deepsets --urls --json"
+        after_long_help = "Examples:\n  pegma paths mplp --pdf\n  pegma paths grit --code --relative"
     )]
-    Where(locate::Where),
+    Paths(locate::Paths),
+    /// List a paper's web links or print the URLs for one target.
+    ///
+    /// With no target, print the title and labelled links. Select a target to
+    /// print bare URLs, one per line. Looking up links works offline.
+    #[command(
+        after_long_help = "Examples:\n  pegma links grit\n  pegma links grit --google-scholar\n  pegma links deepsets --code --json"
+    )]
+    Links(locate::Links),
     /// Summarize pending work, including upstream code, citations and warnings.
     #[command(after_long_help = "Examples:\n  pegma status --offline")]
     Status {
@@ -413,28 +424,18 @@ pub(super) enum Action {
         #[arg(add = ArgValueCandidates::new(complete::papers))]
         ids: Vec<String>,
     },
-    /// Link a paper to a registered repository.
-    #[command(after_long_help = "Examples:\n  pegma link grass GRIT --role official")]
-    Link {
-        /// Paper ID.
-        #[arg(add = ArgValueCandidates::new(complete::papers))]
-        paper: String,
-        /// Repository ID.
-        #[arg(add = ArgValueCandidates::new(complete::repositories))]
-        repository: String,
-        /// Relationship (new links default to reference).
-        #[arg(long, value_enum)]
-        role: Option<repository::Role>,
-    },
     /// Remove a paper's link to a repository; the repository stays registered.
-    #[command(after_long_help = "Examples:\n  pegma unlink grass GRIT")]
-    Unlink {
+    #[command(after_long_help = "Examples:\n  pegma detach grass GRIT")]
+    Detach {
         /// Paper ID.
         #[arg(add = ArgValueCandidates::new(complete::papers))]
         paper: String,
         /// Repository ID.
         #[arg(add = ArgValueCandidates::new(complete::repositories))]
         repository: String,
+        /// Preview the change without saving it.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Add papers to a paper's related list.
     #[command(after_long_help = "Examples:\n  pegma relate grass grit gssc --both")]
@@ -588,7 +589,7 @@ const GROUPS: [(&str, &[&str]); 7] = [
     (
         "Reading",
         &[
-            "show", "text", "list", "metrics", "open", "where", "grep", "graph", "bib",
+            "show", "text", "list", "metrics", "open", "paths", "links", "grep", "graph", "bib",
         ],
     ),
     ("Adding", &["add", "attach", "find-code"]),
@@ -597,8 +598,7 @@ const GROUPS: [(&str, &[&str]); 7] = [
         &[
             "edit",
             "method",
-            "link",
-            "unlink",
+            "detach",
             "relate",
             "unrelate",
             "mv",

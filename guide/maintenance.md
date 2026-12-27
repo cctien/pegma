@@ -86,8 +86,8 @@ Recording allows uncommitted changes and edits only `catalogue.yaml`.
 ## Edit the catalogue
 
 ```sh
-pegma link grass GRIT --role official
-pegma unlink grass GRIT
+pegma attach grass GRIT --role official
+pegma detach grass GRIT
 pegma relate grass grit gssc --both
 pegma unrelate grass gssc
 pegma method add ma2023_graph_inductive_biases GRIT
@@ -98,8 +98,9 @@ pegma merge grass greener-grass --dry-run
 pegma rm siggate-gt --code --dry-run
 ```
 
-`link` adds or re-roles a paper's link to a registered repository (default `reference`),
-and `unlink` removes it and keeps the repository.
+`attach` connects an existing repository to a paper or updates its role.
+New connections default to `reference`. Omit `--role` to keep an existing role.
+`detach` removes the connection and keeps the repository and its files.
 `relate` appends related paper IDs (`--both` adds the reverse links),
 and `unrelate` removes them in both directions.
 These edit only `catalogue.yaml`, allow uncommitted changes, and validate before saving.

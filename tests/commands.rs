@@ -251,7 +251,7 @@ fn status_and_open_targets() {
 #[test]
 fn catalogue_edits_through_the_cli() {
     let f = Fixture::new();
-    f.ok(&["link", "a", "R", "--role", "official"]);
+    f.ok(&["attach", "a", "R", "--role", "official"]);
     f.ok(&["relate", "a", "b", "--both"]);
     let c = f.catalogue();
     assert_eq!(c["papers"]["a"]["implementations"][0]["repository"], "R");
@@ -308,7 +308,7 @@ fn completion_prints_the_registration_script() {
 }
 
 #[test]
-fn where_urls_prints_the_work_title_and_distinct_browser_links() {
+fn links_prints_the_work_title_and_distinct_browser_links() {
     let f = Fixture::new();
     let root = f.root();
     let path = root.join("catalogue.yaml");
@@ -328,25 +328,29 @@ fn where_urls_prints_the_work_title_and_distinct_browser_links() {
     ).unwrap());
     fs::write(&path, serde_yaml::to_string(&catalogue).unwrap()).unwrap();
 
+    assert_eq!(
+        f.ok(&["links", "a", "--pdf"]),
+        "https://arxiv.org/pdf/2305.17310v2\nhttps://example.org/published.pdf\n"
+    );
     let arxiv = "https://arxiv.org/abs/2305.17310";
+    assert_eq!(f.ok(&["links", "a", "--arxiv"]), format!("{arxiv}\n"));
     let scholar = "https://scholar.google.com/scholar?q=%22Paper+A%22";
     let code = "https://github.com/owner/r";
     assert_eq!(
-        f.ok(&["where", "A", "--urls"]),
+        f.ok(&["links", "A"]),
         format!(
             "Paper A\n  arXiv           {arxiv}\n  NeurIPS 2017    {proceedings}\n  Google Scholar  {scholar}\n  Official code   {code}\n"
         )
     );
     let shown = f.ok(&["show", "A"]);
     assert!(shown.contains("arXiv v2 · PDF"));
-    let labelled = f.ok(&["where", "A", "--urls"]);
+    let labelled = f.ok(&["links", "A"]);
     assert_eq!(
         shown.split_once("\nLinks:\n").unwrap().1,
         labelled.strip_prefix("Paper A\n").unwrap()
     );
     assert!(!shown.contains('\x1b'));
-    let output: serde_json::Value =
-        serde_json::from_str(&f.ok(&["where", "--urls", "--json", "A"])).unwrap();
+    let output: serde_json::Value = serde_json::from_str(&f.ok(&["links", "--json", "A"])).unwrap();
     assert_eq!(
         output,
         serde_json::json!({
@@ -360,14 +364,11 @@ fn where_urls_prints_the_work_title_and_distinct_browser_links() {
         })
     );
     assert_eq!(
-        f.ok(&["where", "A", "--urls", "--null"]),
+        f.ok(&["links", "A", "--null"]),
         format!("{arxiv}\0{proceedings}\0{scholar}\0{code}\0")
     );
-    for flag in ["--web", "--code", "--pdf", "--relative"] {
-        assert!(
-            !f.run(&["where", "A", "--urls", flag]).status.success(),
-            "{flag}"
-        );
+    for flag in ["--web", "--tex", "--published", "--relative"] {
+        assert!(!f.run(&["links", "A", flag]).status.success(), "{flag}");
     }
 }
 
@@ -383,15 +384,15 @@ fn scholar_targets_share_a_quoted_encoded_search() {
     .unwrap();
     let url = "https://scholar.google.com/scholar?q=%22A+%26+B%3A+C%2B%2B+%231%3F+%CE%B1%22";
     assert_eq!(
-        f.ok(&["where", "B", "--google-scholar"]),
+        f.ok(&["links", "B", "--google-scholar"]),
         format!("{url}\n")
     );
     let json: serde_json::Value =
-        serde_json::from_str(&f.ok(&["where", "b", "--google-scholar", "--json"])).unwrap();
+        serde_json::from_str(&f.ok(&["links", "b", "--google-scholar", "--json"])).unwrap();
     assert_eq!(json["locations"][0], url);
     f.ok(&["open", "C++", "--google-scholar"]);
     assert_eq!(f.opened(), [url]);
-    for command in ["open", "where"] {
+    for command in ["open", "links"] {
         for flag in ["--web", "--pdf", "--code", "--html", "--tex", "--published"] {
             assert_eq!(
                 f.run(&[command, "a", "--google-scholar", flag])
@@ -402,7 +403,7 @@ fn scholar_targets_share_a_quoted_encoded_search() {
         }
     }
     assert_eq!(
-        f.run(&["where", "b", "--urls", "--google-scholar"])
+        f.run(&["links", "b", "--paper", "--google-scholar"])
             .status
             .code(),
         Some(2)
@@ -410,40 +411,40 @@ fn scholar_targets_share_a_quoted_encoded_search() {
 }
 
 #[test]
-fn where_names_a_papers_directory_code_and_files() {
+fn paths_name_a_papers_directory_code_and_files() {
     let f = Fixture::new();
     // An ID, a method (any case) or unique text all name the paper.
     for term in ["b", "B", "paper b"] {
         assert_eq!(
-            f.ok(&["where", term, "--relative"]),
+            f.ok(&["paths", term, "--relative"]),
             "papers/b\ncode/R\n",
             "{term}"
         );
     }
     let root = f.root().canonicalize().unwrap();
     assert_eq!(
-        f.ok(&["where", "a", "--pdf"]),
+        f.ok(&["paths", "a", "--pdf"]),
         format!("{}/papers/a/published.pdf\n", root.display())
     );
-    for command in ["open", "where"] {
+    for command in ["open", "paths"] {
         let removed = f.run(&[command, "a", "--notes"]);
         assert_eq!(removed.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&removed.stderr).contains("unexpected argument '--notes'"));
     }
-    let none = f.run(&["where", "a", "--code"]);
+    let none = f.run(&["paths", "a", "--code"]);
     assert_eq!(none.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&none.stderr).contains("a has no linked code"));
     // Several matches outside a terminal list the candidates instead of guessing.
-    let several = f.run(&["where", "paper"]);
+    let several = f.run(&["paths", "paper"]);
     assert_eq!(several.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&several.stderr).contains("matches several papers"));
-    assert!(!f.run(&["where", "zzz"]).status.success());
+    assert!(!f.run(&["paths", "zzz"]).status.success());
     assert_eq!(
-        f.ok(&["where", "b", "--code", "--web"]),
+        f.ok(&["links", "b", "--code"]),
         "https://github.com/owner/r\n"
     );
     assert_eq!(
-        f.ok(&["where", "a", "--web"]),
+        f.ok(&["links", "a", "--paper"]),
         "https://proceedings.mlr.press/v1/a.html\n"
     );
     // show takes the same terms; its JSON has every path resolved.
@@ -484,8 +485,8 @@ fn where_names_a_papers_directory_code_and_files() {
         &["show", "--id"][..],
         &["show", "--full"],
         &["show", "--json", "--relative"],
-        &["where", "--pdf"],
-        &["where", "--json", "--code"],
+        &["paths", "--pdf"],
+        &["paths", "--json", "--code"],
         &["open", "--pdf"],
         &["open", "--web"],
     ] {
@@ -498,21 +499,21 @@ fn where_names_a_papers_directory_code_and_files() {
         );
     }
     let locations: serde_json::Value =
-        serde_json::from_str(&f.ok(&["where", "--json", "--relative", "B"])).unwrap();
+        serde_json::from_str(&f.ok(&["paths", "--json", "--relative", "B"])).unwrap();
     assert_eq!(
         locations,
         serde_json::json!({"id": "b", "locations": ["papers/b", "code/R"]})
     );
     let web: serde_json::Value =
-        serde_json::from_str(&f.ok(&["where", "--json", "--code", "--web", "B"])).unwrap();
+        serde_json::from_str(&f.ok(&["links", "--json", "--code", "B"])).unwrap();
     assert_eq!(
         web,
         serde_json::json!({"id": "b", "locations": ["https://github.com/owner/r"]})
     );
-    let output = f.run(&["where", "--json", "--pdf", "B"]);
+    let output = f.run(&["paths", "--json", "--pdf", "B"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
-    assert!(!f.run(&["where", "--json", "--null", "B"]).status.success());
+    assert!(!f.run(&["paths", "--json", "--null", "B"]).status.success());
 
     // grep searches abstracts; find-code scans them.
     assert_eq!(
@@ -769,4 +770,106 @@ fn metrics_use_doi_when_needed_and_keep_unknown_distinct_from_zero() {
     let log = fs::read_to_string(root.join("fixtures/requests")).unwrap();
     assert!(log.contains("DOI:10.1145/X"));
     assert_eq!(log.matches("data =").count(), 1);
+}
+
+#[test]
+fn paths_and_links_keep_local_and_online_targets_separate() {
+    let f = Fixture::new();
+    for name in ["where", "link", "unlink"] {
+        assert_eq!(f.run(&[name, "--help"]).status.code(), Some(2));
+    }
+    for flag in [
+        "--paper",
+        "--arxiv",
+        "--html",
+        "--google-scholar",
+        "--doi",
+        "--web",
+    ] {
+        assert_eq!(f.run(&["paths", "a", flag]).status.code(), Some(2));
+    }
+    for flag in ["--pdf", "--doi"] {
+        let out = f.run(&["links", "a", flag]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+    }
+    let mut c = f.catalogue();
+    c["repositories"]["R"]["url"] = "ssh://git@github.com/owner/r.git".into();
+    c["papers"]["b"]["sources"]["web"] = "/private/path".into();
+    c["papers"]["a"]["sources"]["doi"] = "https://doi.org/10.1234/paper".into();
+    c["papers"]["a"]["documents"][0]["source"] = "/private/paper.pdf".into();
+    fs::write(
+        f.root().join("catalogue.yaml"),
+        serde_json::to_string(&c).unwrap(),
+    )
+    .unwrap();
+    let invalid = f.run(&["links", "b", "--paper"]);
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+    assert_eq!(
+        f.ok(&["links", "b", "--code"]),
+        "https://github.com/owner/r\n"
+    );
+    assert_eq!(
+        f.ok(&["links", "a", "--doi", "--null"]),
+        "https://doi.org/10.1234/paper\0"
+    );
+    assert_eq!(f.run(&["links", "a", "--pdf"]).status.code(), Some(1));
+    assert_eq!(
+        f.ok(&["paths", "a", "--relative", "--pdf", "--null"]),
+        "papers/a/published.pdf\0"
+    );
+}
+
+#[test]
+fn attach_and_detach_by_repository_id_only_change_the_relationship() {
+    let f = Fixture::new();
+    let path = f.root().join("catalogue.yaml");
+    let head = || {
+        Command::new("git")
+            .current_dir(f.root())
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap()
+            .stdout
+    };
+    let initial = head();
+    let before = fs::read(&path).unwrap();
+    f.ok(&["attach", "a", "R", "--dry-run"]);
+    for args in [
+        &["attach", "a", "R", "--version", "test"][..],
+        &["attach", "a", "missing", "--role", "official"],
+        &["detach", "a", "R"],
+    ] {
+        assert!(!f.run(args).status.success());
+    }
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(head(), initial);
+    f.ok(&["attach", "a", "R"]);
+    assert_ne!(head(), initial);
+    assert_eq!(
+        f.catalogue()["papers"]["a"]["implementations"][0]["role"],
+        "reference"
+    );
+    f.ok(&["attach", "a", "R", "--role", "official"]);
+    let attached = head();
+    let linked = fs::read(&path).unwrap();
+    f.ok(&["attach", "a", "R"]);
+    f.ok(&["detach", "a", "R", "--dry-run"]);
+    assert_eq!(fs::read(&path).unwrap(), linked);
+    assert_eq!(head(), attached);
+    let notes = f.root().join("reading.md");
+    fs::write(&notes, "my edits").unwrap();
+    f.ok(&["detach", "a", "R"]);
+    assert_eq!(head(), attached);
+    assert_eq!(fs::read_to_string(notes).unwrap(), "my edits");
+    assert_eq!(
+        f.catalogue()["papers"]["a"]["implementations"],
+        serde_json::json!([])
+    );
+    assert!(f.root().join("code/R/train.py").exists());
+    assert_eq!(
+        f.ok(&["links", "b", "--code"]),
+        "https://github.com/owner/r\n"
+    );
 }

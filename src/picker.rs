@@ -239,6 +239,7 @@ pub fn web_url(paper: &Value) -> Option<String> {
 pub fn browse_url(remote: &str) -> String {
     let url = remote
         .strip_prefix("git@github.com:")
+        .or_else(|| remote.strip_prefix("ssh://git@github.com/"))
         .map(|path| format!("https://github.com/{path}"))
         .unwrap_or_else(|| remote.to_owned());
     url.trim_end_matches(".git").to_owned()

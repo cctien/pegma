@@ -350,6 +350,14 @@ pegma attach zaheer2017_deep_sets https://github.com/manzilzaheer/DeepSets --rol
 An arXiv URL adds the preprint and its available source and HTML, using the revision in the URL or the latest when omitted.
 Once a preprint is attached, use `update-papers` to retrieve newer revisions.
 A GitHub URL links a repository as an implementation. Pegma imports it as a submodule if needed.
+For a registered repository, pass its ID to work offline. Use `./` before a local filename that matches a repository ID.
+
+```sh
+pegma attach grass GRIT --role official
+pegma detach grass GRIT --dry-run
+```
+
+Both commands accept `--dry-run`. Detaching keeps the repository available for other papers.
 
 ```sh
 pegma attach grit https://proceedings.mlr.press/v202/ma23c.html --version "ICML 2023"

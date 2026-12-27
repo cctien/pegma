@@ -134,7 +134,7 @@ so a shelf costs almost no space.
 A `.ignore` file keeps them visible to ripgrep and tools built on it.
 
 Every read-only command works on the shelf's view.
-Commands that change papers or metadata (`add`, `attach`, `update-papers`, `sources`, `venues`, `bib --upgrade`, `link`,
+Commands that change papers or metadata (`add`, `attach`, `update-papers`, `sources`, `venues`, `bib --upgrade`, `detach`,
 `relate`, `edit`, `mv`, `rm`, `rename-pdfs`, `prune-pdfs`, `graph --relate`, and `code`) act on the store,
 then refresh the shelf.
 
@@ -199,13 +199,13 @@ Run inside the store or a shelf, or pass `-C <directory>` to run as if started t
 ```sh
 pegma -C ../graph-study status
 pegma -C ../graph-study check
-pegma -C ../graph-study where dothash
+pegma -C ../graph-study paths dothash
 pegma -C ../graph-study open dothash
 pegma -C ../graph-study code --dry-run
 pegma -C ../graph-study update-papers --dry-run
 ```
 
-`where` prints where a paper and its code are, and `open` opens its PDF
+`paths` prints the directories of a paper and its code, and `open` opens its PDF
 (see [Show, locate, and open a paper](reading.md#show-locate-and-open-a-paper)).
 Like `git -C`, `-C` sets the starting directory.
 A relative `--store` path is resolved from that directory, including when Pegma finds a shelf elsewhere.

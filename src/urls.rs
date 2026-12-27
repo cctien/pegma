@@ -23,7 +23,7 @@ pub(crate) fn google_scholar(title: &str) -> Result<String> {
     Ok(url.into())
 }
 
-fn web_url(raw: &str) -> Option<Url> {
+pub(crate) fn web_url(raw: &str) -> Option<Url> {
     let parsed = Url::parse(raw.trim()).ok()?;
     if !matches!(parsed.scheme(), "http" | "https")
         || !parsed.username().is_empty()
@@ -32,6 +32,46 @@ fn web_url(raw: &str) -> Option<Url> {
         return None;
     }
     Some(parsed)
+}
+
+pub(crate) fn pdfs(paper: &Value) -> Result<Vec<String>> {
+    let mut urls = Vec::new();
+    for document in seq(&paper["documents"])? {
+        if !text(&document["path"])?
+            .to_ascii_lowercase()
+            .ends_with(".pdf")
+        {
+            continue;
+        }
+        let url = match documents::arxiv(paper, document)? {
+            Some(reference) => Some(reference.pdf_url()),
+            None => document["source"]
+                .as_str()
+                .and_then(web_url)
+                .map(String::from),
+        };
+        if let Some(url) = url
+            && !urls.contains(&url)
+        {
+            urls.push(url);
+        }
+    }
+    Ok(urls)
+}
+
+pub(crate) fn identifiers(paper: &Value, arxiv: bool) -> Vec<String> {
+    use crate::identity::Identifier;
+    crate::identity::of(paper)
+        .into_iter()
+        .filter_map(|identifier| match identifier {
+            Identifier::Arxiv(id) => arxiv.then(|| arxiv::Reference { id, version: None }.url()),
+            Identifier::Doi(id) => (!arxiv).then(|| doi::url(&id)),
+            Identifier::OpenReview(_)
+            | Identifier::Isbn(_)
+            | Identifier::GoogleBooks(_)
+            | Identifier::Web(_) => None,
+        })
+        .collect()
 }
 
 fn arxiv_link(reference: &arxiv::Reference) -> Link {
@@ -145,10 +185,7 @@ fn links(catalogue: &Value, paper: &Value) -> Result<Vec<Link>> {
             .get(Value::String(repository.into()))
             .with_context(|| format!("Unknown repository: {repository}"))?;
         let remote = text(&entry["url"])?;
-        let browse = match remote.strip_prefix("ssh://git@github.com/") {
-            Some(path) => picker::browse_url(&format!("https://github.com/{path}")),
-            None => picker::browse_url(remote),
-        };
+        let browse = picker::browse_url(remote);
         let Some(url) = web_url(&browse) else {
             continue;
         };

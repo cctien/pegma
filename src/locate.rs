@@ -1,5 +1,4 @@
-//! Resolve a search term to a paper for `show`, `where`, and `open`.
-//! The latter two commands share options for selecting files and web links.
+//! Resolve papers and select local paths and browser links for reading commands.
 use crate::{documents, map, picker, seq, text};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -8,7 +7,7 @@ use serde_json::json;
 use serde_yaml::Value;
 use std::{io::Write, path::Path};
 
-/// What of a paper to print or open.
+/// What to open.
 #[derive(Args, Clone, Debug, Default)]
 pub struct What {
     /// The paper's PDFs.
@@ -20,10 +19,10 @@ pub struct What {
     /// Its linked code.
     #[arg(long, group = "what")]
     pub code: bool,
-    /// Its extracted TeX sources: `where` prints their directories, `open` edits the main files.
+    /// Edit the main files of its extracted TeX sources.
     #[arg(long, group = "what")]
     pub tex: bool,
-    /// arXiv's HTML of it: `where` prints the URL, `open` opens it in the browser.
+    /// Open its arXiv HTML in the browser.
     #[arg(long, group = "what")]
     pub html: bool,
     /// With --html, the section whose number or title starts with this text, as
@@ -39,7 +38,7 @@ pub struct What {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// The command's default: `where` prints directories, `open` opens a PDF.
+    /// The command's default: `paths` prints directories, `open` opens a PDF.
     Default,
     Pdf,
     Published,
@@ -76,24 +75,67 @@ impl What {
 }
 
 #[derive(Args)]
-pub struct Where {
-    /// Paper ID, method name, or text matching one paper; omitted opens the picker.
+struct Output {
+    /// Paper ID, method name, or text matching one paper. Omit to open the picker.
     #[arg(add = ArgValueCandidates::new(crate::complete::papers))]
-    pub term: Option<String>,
+    term: Option<String>,
+    /// Print bare locations terminated by NUL.
+    #[arg(long = "null", conflicts_with = "json")]
+    nul: bool,
+    /// Print the result as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+pub struct Paths {
     #[command(flatten)]
-    pub what: What,
-    /// List the title and URLs for the work and its linked code.
-    #[arg(long, conflicts_with_all = ["what", "web", "relative"])]
-    pub urls: bool,
+    output: Output,
     /// Print paths relative to the collection root.
     #[arg(long)]
-    pub relative: bool,
-    /// Terminate each location with NUL. With --urls, print only the URLs.
-    #[arg(long = "null", conflicts_with = "json")]
-    pub nul: bool,
-    /// Print the selected locations as JSON, or the titled URL list with --urls.
-    #[arg(long)]
-    pub json: bool,
+    relative: bool,
+    /// PDF files.
+    #[arg(long, group = "local")]
+    pdf: bool,
+    /// Only published (non-arXiv) PDFs.
+    #[arg(long, group = "local")]
+    published: bool,
+    /// Linked code directories.
+    #[arg(long, group = "local")]
+    code: bool,
+    /// Extracted TeX source directories.
+    #[arg(long, group = "local")]
+    tex: bool,
+}
+
+#[derive(Args)]
+pub struct Links {
+    #[command(flatten)]
+    output: Output,
+    /// Preferred web page for the paper.
+    #[arg(long, group = "online")]
+    paper: bool,
+    /// Linked repositories.
+    #[arg(long, group = "online")]
+    code: bool,
+    /// Search Google Scholar for the quoted title.
+    #[arg(long, group = "online")]
+    google_scholar: bool,
+    /// arXiv HTML pages.
+    #[arg(long, group = "online")]
+    html: bool,
+    /// With --html, find a section by number or title prefix in the saved HTML.
+    #[arg(long, requires = "html", value_name = "TEXT")]
+    section: Option<String>,
+    /// Online PDF downloads, preserving arXiv revisions.
+    #[arg(long, group = "online")]
+    pdf: bool,
+    /// arXiv abstract page.
+    #[arg(long, group = "online")]
+    arxiv: bool,
+    /// Publisher DOI link.
+    #[arg(long, group = "online")]
+    doi: bool,
 }
 
 /// Papers a term names: an exact ID, else an exact method, else text in IDs,
@@ -164,7 +206,7 @@ fn resolve_term(
 }
 
 /// Everything about a paper, with its paths resolved (absolute unless `relative`):
-/// what `show --json` prints and `where` draws from.
+/// what `show --json` prints and `paths` draws from.
 pub fn record(
     root: &Path,
     catalogue: &Value,
@@ -264,7 +306,7 @@ pub fn has_html(record: &serde_json::Value) -> bool {
         .any(|e| e["html"]["url"].is_string())
 }
 
-/// The lines `where` prints for a target, or what the paper lacks.
+/// The locations for a target, or what the paper lacks.
 pub fn lines(record: &serde_json::Value, target: Target) -> Result<Vec<String>> {
     let each = |list: &str, field: &str, only_published: bool| -> Vec<String> {
         record[list]
@@ -371,46 +413,104 @@ pub fn section_url(root: &Path, record: &serde_json::Value, section: &str) -> Re
     Ok(format!("{url}#{anchor}"))
 }
 
-pub fn where_(root: &Path, catalogue: &Value, args: Where) -> Result<i32> {
-    let (status, id) = resolve(catalogue, args.term.as_deref())?;
+pub fn paths(root: &Path, catalogue: &Value, args: Paths) -> Result<i32> {
+    let (status, id) = resolve(catalogue, args.output.term.as_deref())?;
     let Some(id) = id.filter(|_| status == 0) else {
         return Ok(status);
     };
-    if args.urls {
-        return crate::urls::print(catalogue, &id, args.json, args.nul);
-    }
+    let target = if args.pdf {
+        Target::Pdf
+    } else if args.published {
+        Target::Published
+    } else if args.code {
+        Target::Code
+    } else if args.tex {
+        Target::Tex
+    } else {
+        Target::Default
+    };
     let record = record(root, catalogue, &id, args.relative)?;
-    let target = args.what.target();
-    let found = match &args.what.section {
+    args.output.print(&id, lines(&record, target))
+}
+
+pub fn links(root: &Path, catalogue: &Value, args: Links) -> Result<i32> {
+    let (status, id) = resolve(catalogue, args.output.term.as_deref())?;
+    let Some(id) = id.filter(|_| status == 0) else {
+        return Ok(status);
+    };
+    let paper = &catalogue["papers"][&id];
+    if args.pdf || args.doi || args.arxiv {
+        let urls = if args.pdf {
+            crate::urls::pdfs(paper)?
+        } else {
+            crate::urls::identifiers(paper, args.arxiv)
+        };
+        let what = if args.pdf {
+            "online PDF"
+        } else if args.arxiv {
+            "arXiv page"
+        } else {
+            "publisher DOI"
+        };
+        let found = (!urls.is_empty())
+            .then_some(urls)
+            .with_context(|| format!("{id} has no {what}"));
+        return args.output.print(&id, found);
+    }
+    let target = if args.paper {
+        Target::Web
+    } else if args.code {
+        Target::Repositories
+    } else if args.google_scholar {
+        Target::GoogleScholar
+    } else if args.html {
+        Target::Html
+    } else {
+        return crate::urls::print(catalogue, &id, args.output.json, args.output.nul);
+    };
+    let record = record(root, catalogue, &id, false)?;
+    let found = match &args.section {
         Some(section) => section_url(root, &record, section).map(|url| vec![url]),
         None => lines(&record, target),
     };
-    let lines = match found {
-        Ok(lines) => lines,
-        Err(error) => {
-            eprintln!("{error}");
-            return Ok(1);
-        }
-    };
-    if target == Target::Html && !has_html(&record) {
+    let found = found.and_then(|urls| {
+        ensure!(
+            urls.iter().all(|url| crate::urls::web_url(url).is_some()),
+            "{id} has an invalid web link"
+        );
+        Ok(urls)
+    });
+    if found.is_ok() && target == Target::Html && !has_html(&record) {
         eprintln!(
             "{id}: no HTML recorded for its revisions; this is arXiv's latest, if it has one"
         );
     }
-    let mut out = std::io::stdout().lock();
-    if args.json {
-        serde_json::to_writer_pretty(&mut out, &json!({ "id": id, "locations": lines }))?;
-        out.write_all(b"\n")?;
-    } else {
-        for line in lines {
-            out.write_all(line.as_bytes())?;
-            out.write_all(if args.nul { b"\0" } else { b"\n" })?;
-        }
-    }
-    out.flush()?;
-    Ok(0)
+    args.output.print(&id, found)
 }
 
+impl Output {
+    fn print(&self, id: &str, found: Result<Vec<String>>) -> Result<i32> {
+        let lines = match found {
+            Ok(lines) => lines,
+            Err(error) => {
+                eprintln!("{error}");
+                return Ok(1);
+            }
+        };
+        let mut out = std::io::stdout().lock();
+        if self.json {
+            serde_json::to_writer_pretty(&mut out, &json!({ "id": id, "locations": lines }))?;
+            out.write_all(b"\n")?;
+        } else {
+            for line in lines {
+                out.write_all(line.as_bytes())?;
+                out.write_all(if self.nul { b"\0" } else { b"\n" })?;
+            }
+        }
+        out.flush()?;
+        Ok(0)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

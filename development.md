@@ -172,7 +172,8 @@ Every module starts with a `//!` comment saying what it is responsible for.
 5. **Preview file changes.**
    Offer `--dry-run` for downloads, moves, deletions, and commits.
    A preview leaves collection files and commits unchanged, though provider checks can update the private cache described below.
-   Catalogue-only edits (`link`, `relate`, `edit`) instead validate before saving.
+   Catalogue-only edits (`relate`, `edit`) validate before saving.
+   Attaching a registered repository by ID and detaching it also support offline previews.
 6. **Network access is explicit.**
    HTTPS goes through `net::curl` with Pegma's user agent, and secrets (such as OpenReview's password and token)
    through `net::curl_secret`, which passes them on curl's stdin, never as arguments.

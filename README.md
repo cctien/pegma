@@ -20,7 +20,8 @@ From a source checkout, run the following command.
 cargo install --locked --path .
 ```
 
-To install a published release from crates.io, run `cargo install --locked pegma`.
+This README and the online manual follow `main`. The examples below include unreleased commands.
+For the published release, run `cargo install --locked pegma` and follow the [0.1.1 guide](https://github.com/cctien/pegma/tree/v0.1.1#readme).
 
 During 0.x, minor releases may introduce breaking changes to commands and file formats.
 
@@ -89,7 +90,8 @@ Preview the repository import, then attach it to the paper. Code imports require
 ```sh
 pegma attach dong2023_pure_message_passing https://github.com/Barcavin/efficient-node-labelling --dry-run
 pegma attach dong2023_pure_message_passing https://github.com/Barcavin/efficient-node-labelling
-pegma where dong2023_pure_message_passing --code
+pegma paths dong2023_pure_message_passing --code
+pegma links dong2023_pure_message_passing --code
 ```
 
 ### Reuse the paper in a second project
@@ -116,6 +118,17 @@ pegma bib --upgrade --dry-run
 ```
 
 Previews can contact providers. For an offline summary, run `pegma status --offline`.
+
+## Moving from 0.1.1
+
+| Previous command | On `main` |
+| --- | --- |
+| `where` with local file options | `paths` with the same options |
+| `where --urls` | `links` |
+| `where --web` or `where --web --code` | `links --paper` or `links --code` |
+| `where --html` | `links --html` |
+| `link PAPER REPO` | `attach PAPER REPO` |
+| `unlink PAPER REPO` | `detach PAPER REPO` |
 
 ## User guides
 

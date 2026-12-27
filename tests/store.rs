@@ -353,7 +353,7 @@ fn adding_method_names_updates_the_local_shelf_and_deduplicates_retries() {
         assert_eq!(catalogue["papers"]["a"]["directory"], "papers/a");
     }
     assert!(
-        f.ok(&shelf, &["where", "fermat", "--relative"])
+        f.ok(&shelf, &["paths", "fermat", "--relative"])
             .starts_with("papers/a\n")
     );
 
@@ -754,12 +754,12 @@ fn shelf_paths_select_the_first_checkout_and_run_from_it() {
     )
     .unwrap();
     let pdf = |root: &Path| format!("{}\n", root.join("papers/a/a.pdf").display());
-    let args = ["where", "a", "--pdf"];
+    let args = ["paths", "a", "--pdf"];
     assert_eq!(f.ok(&project, &args), pdf(&second));
     assert_eq!(
         f.ok(
             f.dir.path(),
-            &["-C", "project with spaces", "where", "a", "--pdf"]
+            &["-C", "project with spaces", "paths", "a", "--pdf"]
         ),
         pdf(&second)
     );

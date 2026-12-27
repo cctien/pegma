@@ -185,7 +185,7 @@ fn cli_preview_import_duplicate_and_picker() {
         shown["pdfs"][0]["tex"]["main"],
         format!("{directory}/main.tex")
     );
-    let tex = f.run(&["where", "example2023_a_b_random", "--tex", "--relative"]);
+    let tex = f.run(&["paths", "example2023_a_b_random", "--tex", "--relative"]);
     success(&tex);
     assert_eq!(
         String::from_utf8(tex.stdout).unwrap(),
@@ -196,11 +196,11 @@ fn cli_preview_import_duplicate_and_picker() {
         serde_json::json!({"url": "https://arxiv.org/html/2305.17310v2",
             "path": "papers/example2023_a_b_random/html/arxiv-2305.17310v2.md"})
     );
-    let html = f.run(&["where", "example2023_a_b_random", "--html"]);
+    let html = f.run(&["links", "example2023_a_b_random", "--html"]);
     success(&html);
     assert_eq!(html.stdout, b"https://arxiv.org/html/2305.17310v2\n");
     let method = f.run(&[
-        "where",
+        "links",
         "example2023_a_b_random",
         "--html",
         "--section",
@@ -209,7 +209,7 @@ fn cli_preview_import_duplicate_and_picker() {
     success(&method);
     assert_eq!(method.stdout, b"https://arxiv.org/html/2305.17310v2#S2\n");
     let missing = f.run(&[
-        "where",
+        "links",
         "example2023_a_b_random",
         "--html",
         "--section",
@@ -249,7 +249,7 @@ fn cli_preview_import_duplicate_and_picker() {
         found.stdout,
         b"papers/example2023_a_b_random/html/arxiv-2305.17310v2.md:5:A constant key $k_{j}$.\n"
     );
-    let pick = f.run(&["where", "example2023_a_b_random", "--pdf", "--relative"]);
+    let pick = f.run(&["paths", "example2023_a_b_random", "--pdf", "--relative"]);
     success(&pick);
     assert_eq!(
         String::from_utf8(pick.stdout).unwrap(),

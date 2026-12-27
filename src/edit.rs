@@ -64,7 +64,14 @@ pub fn add_methods(
     Ok(())
 }
 
-pub fn link(root: &Path, c: &mut Value, paper: &str, repo: &str, role: Option<Role>) -> Result<()> {
+pub fn link(
+    root: &Path,
+    c: &mut Value,
+    paper: &str,
+    repo: &str,
+    role: Option<Role>,
+    dry_run: bool,
+) -> Result<()> {
     paper_exists(c, paper)?;
     crate::catalogue::require(map(&c["repositories"])?, "repository", repo)?;
     let mut next = c.clone();
@@ -95,21 +102,29 @@ pub fn link(root: &Path, c: &mut Value, paper: &str, repo: &str, role: Option<Ro
             links.push(Value::Mapping(entry));
         }
     }
-    commit(root, c, next)?;
-    println!(
-        "{paper} → {repo} ({})",
-        role.unwrap_or(Role::Reference).as_str()
-    );
+    let role = role.unwrap_or(Role::Reference).as_str();
+    if dry_run {
+        validate(root, &next)?;
+        println!("Would attach {repo} to {paper} ({role}).");
+    } else {
+        commit(root, c, next)?;
+        println!("{paper} → {repo} ({role})");
+    }
     Ok(())
 }
 
-pub fn unlink(root: &Path, c: &mut Value, paper: &str, repo: &str) -> Result<()> {
+pub fn detach(root: &Path, c: &mut Value, paper: &str, repo: &str, dry_run: bool) -> Result<()> {
     paper_exists(c, paper)?;
     let mut next = c.clone();
     let links = list_mut(&mut next, paper, "implementations")?;
     let before = links.len();
     links.retain(|l| l["repository"].as_str() != Some(repo));
     ensure!(links.len() < before, "{paper} does not link {repo}");
+    if dry_run {
+        validate(root, &next)?;
+        println!("Would detach {repo} from {paper}.");
+        return Ok(());
+    }
     commit(root, c, next)?;
     println!("{paper} no longer links {repo}; the repository stays registered.");
     Ok(())
@@ -732,9 +747,9 @@ mod tests {
     #[test]
     fn relationships_are_edited_without_duplicates() {
         let (root, mut c) = fixture();
-        link(root.path(), &mut c, "b", "R", None).unwrap();
-        link(root.path(), &mut c, "b", "R", None).unwrap();
-        link(root.path(), &mut c, "b", "R", Some(Role::Official)).unwrap();
+        link(root.path(), &mut c, "b", "R", None, false).unwrap();
+        link(root.path(), &mut c, "b", "R", None, false).unwrap();
+        link(root.path(), &mut c, "b", "R", Some(Role::Official), false).unwrap();
         assert_eq!(
             c["papers"]["b"]["implementations"]
                 .as_sequence()
@@ -743,9 +758,9 @@ mod tests {
             2
         );
         assert_eq!(c["papers"]["b"]["implementations"][1]["role"], "official");
-        assert!(link(root.path(), &mut c, "b", "missing", None).is_err());
-        unlink(root.path(), &mut c, "b", "R").unwrap();
-        assert!(unlink(root.path(), &mut c, "b", "R").is_err());
+        assert!(link(root.path(), &mut c, "b", "missing", None, false).is_err());
+        detach(root.path(), &mut c, "b", "R", false).unwrap();
+        assert!(detach(root.path(), &mut c, "b", "R", false).is_err());
         unrelate(root.path(), &mut c, "old", &["b".into()]).unwrap();
         assert!(
             c["papers"]["b"]["related"]

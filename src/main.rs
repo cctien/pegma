@@ -94,7 +94,8 @@ fn effect(action: &Action) -> Effect {
         | Action::Text(_)
         | Action::FindCode { .. }
         | Action::Open { .. }
-        | Action::Where(_)
+        | Action::Paths(_)
+        | Action::Links(_)
         | Action::Status { .. }
         | Action::Check { .. } => Effect::Read,
         Action::Graph(args) => {
@@ -106,6 +107,7 @@ fn effect(action: &Action) -> Effect {
         }
         Action::Add(args) => change(args.dry_run),
         Action::Attach(args) => change(args.dry_run),
+        Action::Detach { dry_run, .. } => change(*dry_run),
         Action::Bib {
             upgrade,
             record,
@@ -119,9 +121,7 @@ fn effect(action: &Action) -> Effect {
                 Effect::Read
             }
         }
-        Action::Link { .. }
-        | Action::Unlink { .. }
-        | Action::Relate { .. }
+        Action::Relate { .. }
         | Action::Unrelate { .. }
         | Action::Method(_)
         | Action::Edit { .. }
@@ -909,8 +909,14 @@ fn dispatch(
                 std::process::exit(status);
             }
         }
-        Action::Where(args) => {
-            let status = locate::where_(root, c, args)?;
+        Action::Paths(args) => {
+            let status = locate::paths(root, c, args)?;
+            if status != 0 {
+                std::process::exit(status);
+            }
+        }
+        Action::Links(args) => {
+            let status = locate::links(root, c, args)?;
             if status != 0 {
                 std::process::exit(status);
             }
@@ -934,12 +940,11 @@ fn dispatch(
             }
         }
         Action::Venues { dry_run, ids } => venues::venues(root, c, dry_run, ids)?,
-        Action::Link {
+        Action::Detach {
             paper,
             repository,
-            role,
-        } => edit::link(root, c, &paper, &repository, role)?,
-        Action::Unlink { paper, repository } => edit::unlink(root, c, &paper, &repository)?,
+            dry_run,
+        } => edit::detach(root, c, &paper, &repository, dry_run)?,
         Action::Relate {
             paper,
             others,

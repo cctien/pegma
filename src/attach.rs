@@ -1,4 +1,4 @@
-//! Attach a PDF or GitHub repository to a known paper.
+//! Attach a PDF or repository to a known paper.
 use crate::{
     bib, curl, documents, doi,
     identity::{self, Identifier},
@@ -17,8 +17,8 @@ pub struct Attach {
     /// Paper ID from catalogue.yaml.
     #[arg(add = ArgValueCandidates::new(crate::complete::papers))]
     pub id: String,
-    /// arXiv or OpenReview URL, DOI, proceedings page, PDF path or URL, or GitHub repository.
-    #[arg(value_name = "SOURCE")]
+    /// arXiv or OpenReview URL, DOI, proceedings page, PDF path or URL, GitHub URL, or registered repository ID.
+    #[arg(value_name = "SOURCE", add = ArgValueCandidates::new(crate::complete::repositories))]
     pub location: String,
     /// Published PDF label. Defaults to the source's inferred venue, then the paper's venue.
     #[arg(long)]
@@ -179,11 +179,25 @@ pub fn attach(root: &Path, catalogue: &mut Value, args: Attach) -> Result<()> {
         .as_ref()
         .and_then(url::Url::host_str)
         .unwrap_or_default();
-    if let Ok(repo) = Repository::parse(&args.location) {
+    let registered = map(&catalogue["repositories"])?.contains_key(args.location.as_str());
+    let remote = Repository::parse(&args.location).ok();
+    if registered || remote.is_some() {
         ensure!(
             args.version.is_none() && args.page.is_none(),
             "--version and --page apply to published PDFs"
         );
+    }
+    if registered {
+        return crate::edit::link(
+            root,
+            catalogue,
+            &args.id,
+            &args.location,
+            args.role,
+            args.dry_run,
+        );
+    }
+    if let Some(repo) = remote {
         repository::add(
             root,
             catalogue,
@@ -201,7 +215,10 @@ pub fn attach(root: &Path, catalogue: &mut Value, args: Attach) -> Result<()> {
             && !args.location.starts_with("git@github.com:"),
         "Expected a GitHub repository URL, such as https://github.com/owner/repository"
     );
-    ensure!(args.role.is_none(), "--role applies to GitHub repositories");
+    ensure!(
+        args.role.is_none(),
+        "--role applies to GitHub repositories or registered repository IDs"
+    );
     let reference = match doi::reference(&args.location)
         .as_deref()
         .and_then(doi::arxiv_id)
@@ -308,7 +325,11 @@ pub(crate) fn published(root: &Path, c: &mut Value, args: Attach) -> Result<bool
         resolve(&args.location)?
     } else {
         let file = Path::new(&args.location);
-        ensure!(file.is_file(), "No such PDF file: {}", args.location);
+        ensure!(
+            file.is_file(),
+            "No such PDF file or registered repository: {}",
+            args.location
+        );
         Plan {
             pdf: None,
             page: None,

@@ -70,7 +70,7 @@ Piped or redirected output is printed whole and plain, and `NO_COLOR` turns colo
 ```sh
 pegma show pearl                  # a compact paper summary
 pegma text pearl --outline        # its sections, and `--section` one of them
-pegma where mplp                  # its directory, then its code directories
+pegma paths mplp                  # its directory, then its code directories
 pegma open mplp                   # its PDF
 ```
 
@@ -82,25 +82,20 @@ but elsewhere they are listed and the command exits with status 2.
 Omit the term in a terminal to open the picker.
 The output and target flags still apply.
 
-`where` and `open` share flags that choose what:
-`--pdf`, `--published` (non-arXiv PDFs only), `--code`, `--tex` (extracted TeX sources),
-`--html` (arXiv's HTML page, with `--section` for one section), and `--web` for the paper's page online,
-or with `--code` its repositories.
-`where` prints, whereas `open` opens.
-In a shelf, paths point to the shelf's copies,
-whereas with `--in-store` they point to the store.
+Use `paths` for files and directories, `links` for URLs, and `open` to launch an application.
+In a shelf, paths point to the shelf's copies. Add `--in-store` to use the originals.
 
 ### Google Scholar
 
 ```sh
 pegma open grit --google-scholar
-pegma where grit --google-scholar
+pegma links grit --google-scholar
 ```
 
 Both commands construct a Google Scholar search for the quoted catalogue title.
 A title search can return multiple results, especially when different works share a title.
-`where` prints the URL offline. `open` sends it to your browser.
-Use `--web` for the paper's recorded landing page.
+`links` prints the URL offline. `open` sends it to your browser.
+Use `links --paper` to print the paper's preferred page or `open --web` to visit it.
 
 ### Show
 
@@ -117,10 +112,9 @@ pegma show pearl --json --relative
 `show` puts the title and ID on separate lines, then shows authors and year from the preferred BibTeX entry when available,
 methods, document versions and formats, and linked code.
 The summary abbreviates lists of more than three authors. Use `--full` for every name.
-The compact summary ends with the links from `where --urls`.
+The compact summary ends with the links from `links`.
 In recognized terminals, the labels are clickable OSC 8 hyperlinks.
 Pipes, files, unrecognized terminals and a nonempty `NO_COLOR` get labelled URLs in plain text.
-Plain `where` still prints only filesystem locations.
 
 Cached citation counts appear with the source and retrieval date.
 If a paper has an arXiv ID or DOI but no observation yet, the summary suggests `--metrics`.
@@ -140,34 +134,42 @@ else the top-level `.tex` file that starts a document; `null` when none does).
 The `authors` array, `year` and `metrics` are separate from the BibTeX history in `citations`.
 Only `--metrics` can contact Semantic Scholar. It never edits the catalogue.
 
-### Where
+### Paths
 
 ```sh
-pegma where mplp                  # the paper's directory, then its code directories
-pegma where BUDDY --code          # code directories only
-pegma where BUDDY --code --json   # paper ID and code directories
-pegma where mplp --pdf            # its PDFs; use --published for published PDFs only
-pegma where mplp --tex            # its extracted TeX source directories
-pegma where mplp --html --section 3.2   # its arXiv HTML page, at section 3.2
-pegma where mplp --code --web     # its repositories' URLs; --web alone, the paper's page
-pegma where deepsets --urls      # title and labelled links
-pegma where deepsets --urls --json
-rg 'common neighbor' $(pegma where mplp)
+pegma paths mplp                  # paper directory, then code directories
+pegma paths BUDDY --code --json   # paper ID and code directories
+pegma paths mplp --pdf            # all local PDFs
+pegma paths mplp --published      # non-arXiv PDFs
+pegma paths mplp --tex            # extracted TeX source directories
+pegma paths mplp --null | xargs -0 rg 'common neighbor'
 ```
 
-`where` prints paths or URLs one per line.
-Paths are absolute unless you pass `--relative` for paths relative to the collection.
-`--null` ends each line with NUL.
-`--json` returns the paper `id` and the selected `locations` as an array of strings.
-By default it prints the paper's directory, which holds its PDFs, citation, and TeX source,
-followed by its linked code directories.
-It exits with 1 when nothing matches or the paper has none of what was asked for.
+Paths are absolute, one per line. Use `--relative` for paths relative to the collection root.
+`--null` terminates each path with NUL for scripts. `--json` returns the paper `id` and a `locations` array.
 
-`--urls` prints the work's title, then its recorded web sources, a Google Scholar search and linked repositories with labels.
-It uses a landing page when available, with a direct PDF URL as a fallback, and deduplicates equivalent URLs.
-It reads the catalogue offline, so a URL can still require signing in.
+### Links
+
+```sh
+pegma links deepsets              # title and labelled links
+pegma links deepsets --json
+pegma links mplp --paper          # preferred web page
+pegma links mplp --code           # linked repositories
+pegma links mplp --pdf            # online PDF downloads
+pegma links mplp --arxiv          # arXiv abstract
+pegma links mplp --doi            # publisher DOI
+pegma links mplp --html --section 3.2
+```
+
+`links` reads the catalogue offline. It lists distinct web sources, a Google Scholar search and linked repositories.
+It prefers a landing page to the corresponding download. Some sites require sign-in.
 With `--json`, it returns `id`, `title`, and `urls`, an array of objects with `label` and `url`.
 With `--null`, it emits just the URLs, each terminated by NUL.
+
+Select one target to print bare URLs, one per line. The selected form uses the same `--json` and `--null` formats as `paths`.
+`--pdf` uses recorded downloads and preserves arXiv revisions. Local-only copies have no download link.
+`--section` uses saved HTML to find a section by number or title prefix.
+Both `paths` and `links` exit with status 1 if the paper or requested target is missing.
 
 ### Open
 
