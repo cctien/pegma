@@ -27,11 +27,11 @@ pub struct Text {
     pub tex: bool,
     /// Read a PDF's text: the paper's published PDF, else its newest arXiv
     /// revision, or the catalogued PDF at PATH.
-    #[arg(long, group = "source", value_name = "PATH", num_args = 0..=1)]
+    #[arg(long, group = "source", value_name = "PATH", num_args = 0..=1, add = ArgValueCandidates::new(crate::complete::pdfs))]
     pub pdf: Option<Option<String>>,
     /// Only the section whose number or label starts with TEXT, else whose title
     /// contains it, ignoring case.
-    #[arg(long, value_name = "TEXT", conflicts_with = "page")]
+    #[arg(long, value_name = "TEXT", conflicts_with = "page", add = ArgValueCandidates::new(crate::complete::sections))]
     pub section: Option<String>,
     /// Only these pages of the PDF: `4`, `3-5` or `[3, 5]`.
     #[arg(long, value_name = "PAGES", value_parser = pages)]
@@ -106,7 +106,7 @@ fn revisions(paper: &Value) -> Result<Vec<&Value>> {
     found.sort_by_key(|(v, _)| *v);
     Ok(found.into_iter().map(|(_, d)| d).collect())
 }
-fn html(paper: &Value) -> Result<Option<Source>> {
+pub(crate) fn html(paper: &Value) -> Result<Option<Source>> {
     Ok(revisions(paper)?.into_iter().rev().find_map(|d| {
         Some(Source::Html {
             path: d["html"]["path"].as_str()?.to_owned(),

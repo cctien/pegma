@@ -72,8 +72,9 @@ A **shelf** is a local checkout of one selection. Several shelves can share the 
 
 ### Find and read a paper
 
-From the shelf above, search by title, inspect the paper's sections and open its PDF.
-You can use a unique part of the title or ID in place of the full ID.
+Run `pegma show` for **fuzzy search** by title, method, venue or ID.
+Once you’ve found a paper, type `pegma open dong` and press **Tab** to complete its ID
+with [shell completion](guide/collections.md#shell-completion) enabled.
 
 ```sh
 pegma list "message passing"
@@ -83,7 +84,7 @@ pegma open dong2023_pure_message_passing
 ```
 
 Use `show --full` for metadata, absolute paths, browser links and the abstract in one offline view.
-Run `pegma open` to pick a paper. Add `--versions` to choose among all local copies.
+Run `pegma open` for the same fuzzy search over local PDFs. Add `--versions` to choose among all local copies.
 Use `pegma open grit --arxiv 2` for a specific saved revision.
 
 ### Check citations

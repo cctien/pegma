@@ -2,7 +2,9 @@
 use super::{
     local,
     locate::{self, Target, What},
-    map, seq, text,
+    map, seq,
+    show::plain as display,
+    text,
 };
 use anyhow::{Context, Result, anyhow, ensure};
 use serde_yaml::Value;
@@ -31,11 +33,21 @@ impl SkimItem for Candidate {
     }
 }
 
-fn display(value: &str) -> String {
-    value
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
+fn paper_label(id: &str, paper: &Value) -> Result<String> {
+    let mut fields = vec![display(id)];
+    let methods = seq(&paper["methods"])?
+        .iter()
+        .map(text)
+        .collect::<Result<Vec<_>>>()?
+        .join(" / ");
+    if !methods.is_empty() && methods != id {
+        fields.push(display(&methods));
+    }
+    fields.push(display(text(&paper["title"])?));
+    if let Some(venue) = paper["venue"].as_str() {
+        fields.push(display(venue));
+    }
+    Ok(fields.join(" | "))
 }
 
 /// Select one preferred PDF per matching work unless a version filter is explicit.
@@ -72,11 +84,6 @@ fn pdf_candidates(
         } else {
             None
         };
-        let methods = seq(&paper["methods"])?
-            .iter()
-            .map(text)
-            .collect::<Result<Vec<_>>>()?
-            .join(" / ");
         for doc in seq(&paper["documents"])? {
             let path = text(&doc["path"])?;
             if !path.to_ascii_lowercase().ends_with(".pdf") {
@@ -101,10 +108,8 @@ fn pdf_candidates(
                 id: text(id)?.into(),
                 path: path.into(),
                 label: format!(
-                    "{} | {} | {} | {} | {}{}",
-                    display(text(id)?),
-                    display(&methods),
-                    display(text(&paper["title"])?),
+                    "{} | {} | {}{}",
+                    paper_label(text(id)?, paper)?,
                     display(&crate::show::version_label(doc)?),
                     display(path),
                     if html.is_some() { " | HTML" } else { "" }
@@ -235,21 +240,11 @@ pub(crate) fn choose_paper(
         if only.is_some_and(|only| !only.iter().any(|o| Some(o.as_str()) == id.as_str())) {
             continue;
         }
-        let methods = seq(&paper["methods"])?
-            .iter()
-            .map(text)
-            .collect::<Result<Vec<_>>>()?
-            .join(" / ");
         candidates.push(Candidate {
             id: text(id)?.into(),
             html: None,
             path: text(id)?.to_owned(),
-            label: format!(
-                "{} | {} | {}",
-                display(text(id)?),
-                display(&methods),
-                display(text(&paper["title"])?)
-            ),
+            label: paper_label(text(id)?, paper)?,
         });
     }
     let (status, selected, _) = choose(&candidates, query, None)?;
@@ -302,8 +297,13 @@ pub(super) fn open(
         let only = match query.as_deref() {
             Some(term) => {
                 let ids = locate::matches(catalogue, term)?;
-                ensure!(!ids.is_empty(), "No paper matches {term:?}");
-                Some(ids)
+                if ids.is_empty() && interactive() {
+                    // Start with the typed fuzzy query. Even one PDF needs confirmation.
+                    None
+                } else {
+                    ensure!(!ids.is_empty(), "No paper matches {term:?}");
+                    Some(ids)
+                }
             }
             None => None,
         };
@@ -338,7 +338,11 @@ pub(super) fn open(
         let (path, by_key) = if candidates.len() == 1 && only.is_some() {
             (candidates[0].path.clone(), false)
         } else {
-            let (status, selected, by_key) = choose(&candidates, None, None)?;
+            let (status, selected, by_key) = choose(
+                &candidates,
+                query.as_deref().filter(|_| only.is_none()),
+                None,
+            )?;
             if status != 0 {
                 return Ok(status);
             }
@@ -472,11 +476,15 @@ mod tests {
     fn only_catalogued_pdfs_are_candidates() {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("paper with spaces.pdf"), "test").unwrap();
-        let c: Value = serde_yaml::from_str(r#"{papers: {test: {title: 'A title', methods: [TEST], documents: [{path: 'paper with spaces.pdf', version: published}, {path: figures, version: source}]}, missing: {title: Other, methods: [], documents: []}}}"#).unwrap();
+        let c: Value = serde_yaml::from_str(r#"{papers: {test: {title: 'A title', venue: 'NeurIPS 2024', methods: [TEST], documents: [{path: 'paper with spaces.pdf', version: published}, {path: figures, version: source}]}, missing: {title: Other, methods: [], documents: []}}}"#).unwrap();
         let entries = pdf_candidates(root.path(), &c, &What::default(), |_| true).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, "paper with spaces.pdf");
         assert!(entries[0].label.contains("A title"));
+        assert_eq!(
+            choose(&entries, None, Some("nrps 24")).unwrap().1,
+            vec!["paper with spaces.pdf"]
+        );
         assert_eq!(display("a\tb\nc"), "a b c");
         assert_eq!(
             choose(&entries, None, Some("title")).unwrap(),

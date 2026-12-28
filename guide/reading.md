@@ -79,8 +79,12 @@ an exact ID, else a method name (`MPLP+`, `buddy`), else text found in one paper
 ignoring case.
 When several papers match, the paper picker opens at a terminal,
 but elsewhere they are listed and the command exits with status 2.
-Omit the term in a terminal to open the picker.
-The output and target flags still apply.
+Omit the term in a terminal to open the **fuzzy picker**. Type fragments of the ID, title, method or venue,
+such as `grph trns` for “Graph Transformers”. Press Enter to select or Esc to cancel.
+If a term has no direct match, interactive commands start the picker with that term already entered.
+A fuzzy match always needs confirmation. Noninteractive commands and `show --id` with an explicit term
+still fail when there is no direct match.
+Use [shell completion](collections.md#shell-completion) when you already know the start of the ID.
 
 Use `paths` for files and directories, `links` for URLs, and `open` to launch an application.
 In a shelf, paths point to the shelf's copies. Add `--in-store` to use the originals.

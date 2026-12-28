@@ -229,9 +229,11 @@ Set `shelf_paths = []` to disable the search.
 
 ## Shell completion
 
-Completions include subcommands, options, and catalogue paper and repository IDs, with titles or URLs as descriptions.
+After setup, type `pegma open ` and press **Tab** to browse paper IDs, or type the first few letters to narrow the choices.
+Pegma reads the local catalogue on demand, so newly imported papers appear without restarting the shell.
+Shells that support descriptions can also show titles and repository URLs.
 `pegma completion <shell>` prints the script that enables them for bash, zsh, fish, elvish, or PowerShell.
-The script only calls `pegma` for each completion, so it needs regenerating only if the `pegma` binary moves:
+Run the line for your shell. Regenerate the script if you move the Pegma binary.
 
 ```sh
 pegma completion fish > ~/.config/fish/completions/pegma.fish
@@ -239,4 +241,15 @@ pegma completion bash > ~/.local/share/bash-completion/completions/pegma
 pegma completion zsh > ~/.local/share/zsh/completions/pegma.zsh  # source it after compinit
 ```
 
+For Bash, the example assumes `bash-completion` is installed. The same script works with ble.sh.
+If you installed the Bash script with 0.2.0, regenerate it to quote suggestions containing spaces on Bash 4.4 and newer.
+To try it for the current Bash session, run `source <(pegma completion bash)`.
+
 Completion looks for a collection in the current directory or its ancestors, then checks the configured `shelf_paths`.
+Put `-C`, `--store` and `--in-store` before the value you want to complete.
+Commands, options, paper IDs, repository IDs and shelf names all support completion.
+
+- Try `pegma list --method ` or `pegma list --venue ` followed by **Tab** for values from the collection.
+- Name one paper first to complete `open --arxiv`, `text --pdf`, or `bib --version` and `--prefer`.
+- Complete `--section` from saved arXiv HTML with `text`, `open --html` or `links --html`.
+  For example, type `pegma text grit --section ` and press **Tab**. Quote a heading that contains spaces.

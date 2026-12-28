@@ -13,15 +13,16 @@ use std::{fs, path::Path};
 #[derive(Args, Default)]
 pub struct List {
     /// Case-insensitive text matched against paper IDs, titles, methods and venues.
+    #[arg(add = ArgValueCandidates::new(crate::complete::papers))]
     pub query: Option<String>,
     /// Sort by cached Semantic Scholar counts, highest first, without network access.
     #[arg(long, value_name = "ORDER")]
     pub sort: Option<crate::metrics::Order>,
     /// Venue text (case-insensitive), e.g. "ICML" or "NeurIPS 2024".
-    #[arg(long)]
+    #[arg(long, add = ArgValueCandidates::new(crate::complete::venues))]
     pub venue: Option<String>,
     /// Method name (case-insensitive); repeat to match any of several.
-    #[arg(long)]
+    #[arg(long, add = ArgValueCandidates::new(crate::complete::methods))]
     pub method: Vec<String>,
     /// Papers related to this paper, in either direction.
     #[arg(long, value_name = "PAPER", add = ArgValueCandidates::new(crate::complete::papers))]

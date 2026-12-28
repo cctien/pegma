@@ -14,7 +14,7 @@ pub struct What {
     #[arg(long, group = "what", conflicts_with = "web")]
     pub versions: bool,
     /// Open the newest local arXiv PDF or a specific revision number.
-    #[arg(long, group = "what", conflicts_with = "web", num_args = 0..=1, value_name = "N")]
+    #[arg(long, group = "what", conflicts_with = "web", num_args = 0..=1, value_name = "N", add = ArgValueCandidates::new(crate::complete::revisions))]
     pub arxiv: Option<Option<std::num::NonZeroU32>>,
     /// Only local OpenReview PDFs.
     #[arg(long, group = "what", conflicts_with = "web")]
@@ -36,7 +36,7 @@ pub struct What {
     pub html: bool,
     /// With --html, the section whose number or title starts with this text, as
     /// `3.2` or `method`, which the saved HTML names.
-    #[arg(long, requires = "html", value_name = "TEXT")]
+    #[arg(long, requires = "html", value_name = "TEXT", add = ArgValueCandidates::new(crate::complete::sections))]
     pub section: Option<String>,
     /// Online instead of local: the paper's web page, or with --code its repositories.
     #[arg(long, conflicts_with_all = ["pdf", "published", "tex", "html"])]
@@ -139,7 +139,7 @@ pub struct Links {
     #[arg(long, group = "online")]
     html: bool,
     /// With --html, find a section by number or title prefix in the saved HTML.
-    #[arg(long, requires = "html", value_name = "TEXT")]
+    #[arg(long, requires = "html", value_name = "TEXT", add = ArgValueCandidates::new(crate::complete::sections))]
     section: Option<String>,
     /// Online PDF downloads, preserving arXiv revisions.
     #[arg(long, group = "online")]
@@ -199,16 +199,17 @@ pub(crate) fn resolve_id(catalogue: &Value, term: Option<&str>) -> Result<(i32, 
 fn resolve_term(
     catalogue: &Value,
     term: &str,
-    pick_if_ambiguous: bool,
+    allow_picker: bool,
 ) -> Result<(i32, Option<String>)> {
     let found = matches(catalogue, term)?;
     match found.as_slice() {
+        [] if allow_picker => picker::choose_paper(catalogue, None, Some(term)),
         [] => bail!(
             "No paper matches {term:?}{}",
             crate::catalogue::suggest(map(&catalogue["papers"])?, term)
         ),
         [id] => Ok((0, Some(id.clone()))),
-        _ if pick_if_ambiguous => picker::choose_paper(catalogue, Some(&found), Some(term)),
+        _ if allow_picker => picker::choose_paper(catalogue, Some(&found), Some(term)),
         _ => {
             eprintln!("{term:?} matches several papers; name one:");
             for id in &found {

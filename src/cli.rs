@@ -16,6 +16,7 @@ pub(super) struct Cli {
         short = 'C',
         global = true,
         help_heading = "Global options",
+        value_hint = clap::ValueHint::DirPath,
         value_name = "DIR"
     )]
     pub(super) directory: Option<PathBuf>,
@@ -24,6 +25,7 @@ pub(super) struct Cli {
         long,
         global = true,
         help_heading = "Global options",
+        value_hint = clap::ValueHint::DirPath,
         env = "PEGMA_STORE"
     )]
     pub(super) store: Option<PathBuf>,
@@ -39,7 +41,7 @@ pub(super) enum StoreAction {
     /// Create the store in a directory (or adopt a collection) and make it the default.
     #[command(after_long_help = "Examples:\n  pegma store init ~/Documents/bookstore")]
     Init {
-        #[arg(value_name = "DIRECTORY")]
+        #[arg(value_name = "DIRECTORY", value_hint = clap::ValueHint::DirPath)]
         destination: PathBuf,
     },
     /// Print the store's path.
@@ -354,10 +356,10 @@ pub(super) enum Action {
         #[arg(long, conflicts_with_all = ["upgrade", "version", "prefer"])]
         list_versions: bool,
         /// Export one version with a version-specific cite key.
-        #[arg(long, conflicts_with_all = ["upgrade", "prefer"])]
+        #[arg(long, conflicts_with_all = ["upgrade", "prefer"], add = ArgValueCandidates::new(crate::complete::versions))]
         version: Option<String>,
         /// Prefer an existing citation version, preserving the current cite key (one paper).
-        #[arg(long, conflicts_with_all = ["upgrade"])]
+        #[arg(long, conflicts_with_all = ["upgrade"], add = ArgValueCandidates::new(crate::complete::versions))]
         prefer: Option<String>,
         /// Citation source URL; --record also accepts versioned arXiv URLs (one paper).
         #[arg(long)]

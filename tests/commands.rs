@@ -305,6 +305,9 @@ fn completion_prints_the_registration_script() {
         script.contains(&format!("COMPLETE=fish {}", exe.display())),
         "{script}"
     );
+    let bash = f.ok(&["completion", "bash"]);
+    assert!(bash.contains("_clap_complete_pegma()"));
+    assert!(bash.contains("compopt -o filenames"));
     assert!(f.ok(&["completion", "zsh"]).starts_with("#compdef pegma"));
     assert!(!f.run(&["completion", "tcsh"]).status.success());
 }
@@ -1118,4 +1121,100 @@ echo "$@" >> "$PEGMA_TEST_ROOT/fixtures/systemctl"
     assert!(!f.run(&["schedule", "disable"]).status.success());
     assert!(!service.exists());
     assert_eq!(fs::read_to_string(timer).unwrap(), "custom");
+}
+
+fn completions(f: &Fixture, shell: &str, words: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_pegma"))
+        .current_dir(f.root())
+        .env_remove("PEGMA_STORE")
+        .env("XDG_CONFIG_HOME", f.root().join(".git/test-config"))
+        .env("COMPLETE", shell)
+        .env("_CLAP_COMPLETE_INDEX", words.len().to_string())
+        .args(["--", "pegma"])
+        .args(words)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn completion_respects_collection_and_global_options() {
+    let f = Fixture::new();
+    let shelf = f.root().join("project");
+    fs::create_dir(&shelf).unwrap();
+    fs::write(shelf.join("pegma.yaml"), "store: ..\nshelf: project\n").unwrap();
+    fs::write(
+        shelf.join("catalogue.yaml"),
+        "papers: {only: {title: Shelf paper}}",
+    )
+    .unwrap();
+    let fish = |args: &[&str]| completions(&f, "fish", args);
+    assert!(fish(&["-C", "project", "open", "on"]).contains("only\tShelf paper"));
+    assert!(!fish(&["-C", "project", "open", "a"]).contains("Paper A"));
+    assert!(fish(&["-C", "project", "show", "--in-store", "a"]).contains("a\tPaper A"));
+    assert!(fish(&["-C", "project", "include", "b"]).contains("b\tPaper B"));
+    assert_eq!(
+        completions(
+            &f,
+            "bash",
+            &["-C", "project", "--store", "..", "--in-store", "open", "a"]
+        ),
+        "a"
+    );
+    assert!(fish(&["-C", "missing", "show", "a"]).is_empty());
+    assert!(fish(&["code", "R"]).contains("R\tgit@github.com:owner/r.git"));
+    fs::write(shelf.join("catalogue.yaml"), "papers: [").unwrap();
+    assert!(fish(&["-C", "project", "open", "on"]).is_empty());
+}
+
+#[test]
+fn completion_uses_metadata_and_the_selected_papers_local_files() {
+    let f = Fixture::new();
+    fs::write(
+        f.root().join("catalogue.yaml"),
+        r#"
+papers:
+  graph:
+    title: Graph Transformers
+    methods: [GRIT]
+    venue: ICML 2024
+    citation: papers/a/citation.bib
+    documents:
+      - path: preprint.pdf
+        arxiv: {id: "2305.17310", version: 2}
+        html: {path: article.md, url: https://arxiv.org/html/2305.17310v2}
+  other: {title: Other, methods: [GRIT], documents: [{path: other.pdf}]}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        f.root().join("article.md"),
+        "## 3 Methods {#S3}\n```\n## 4 Skip\n```\n",
+    )
+    .unwrap();
+    let fish = |args: &[&str]| completions(&f, "fish", args);
+    assert_eq!(fish(&["list", "--method", "G"]).trim(), "GRIT");
+    assert_eq!(fish(&["list", "--venue", "IC"]).trim(), "ICML 2024");
+    assert_eq!(fish(&["open", "graph", "--arxiv", "2"]).trim(), "2");
+    assert_eq!(
+        fish(&["text", "graph", "--pdf", "p"]).trim(),
+        "preprint.pdf"
+    );
+    assert!(fish(&["text", "GRIT", "--pdf", "p"]).is_empty());
+    assert_eq!(
+        fish(&["text", "graph", "--section", ""]).trim(),
+        "3 Methods"
+    );
+    assert!(fish(&["text", "graph", "--tex", "--section", "3"]).is_empty());
+    assert_eq!(
+        fish(&["links", "graph", "--html", "--section", "3"]).trim(),
+        "3 Methods"
+    );
+    let versions = fish(&["bib", "graph", "--version", ""]);
+    assert!(!versions.is_empty());
+    assert_eq!(versions, fish(&["bib", "graph", "--prefer", ""]));
 }

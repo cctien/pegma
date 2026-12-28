@@ -25,6 +25,7 @@ pub struct Add {
     #[arg(
         long,
         value_name = "FILE",
+        value_hint = clap::ValueHint::FilePath,
         conflicts_with_all = ["urls", "method", "related", "role"]
     )]
     pub bib: Option<std::path::PathBuf>,
