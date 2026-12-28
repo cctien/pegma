@@ -1,6 +1,13 @@
-# Keep clap_complete's candidate generation and spacing. A literal value can
-# contain spaces AND name an existing directory, so never use -o filenames
-# to quote it. clap_complete supplies the slash on real directory candidates.
+# With clap_complete 4.6.12, plain Bash can split a venue like ICML 2024
+# into two arguments. Using -o filenames for quoting can append a slash
+# if a directory has that name. ble.sh quotes words but can independently
+# add a slash to an ID matching a directory. Keep clap_complete's own
+# trailing slash for real directory candidates.
+#
+# After upgrades, bypass this adapter with source <(COMPLETE=bash pegma)
+# in fresh Bash sessions with and without ble.sh. Retire each workaround
+# when the cases in tests/commands.rs pass with the upstream callback.
+# See bash_completion_distinguishes_literal_words_from_directories.
 if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
     _pegma_complete() {
         local -
