@@ -34,6 +34,7 @@ regex = "1.13.2"
 roxmltree = "0.21"
 rustix = { version = "1", features = ["fs"] }
 scraper = "0.29"
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = { package = "serde_yaml_ng", version = "0.10" }

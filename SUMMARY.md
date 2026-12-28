@@ -9,6 +9,7 @@
 - [Import papers, books and code](guide/importing.md)
 - [Bibliographies and citation graphs](guide/citations.md)
 - [Synchronize machines](guide/sync.md)
+- [Keep papers and code current](guide/updates.md)
 - [Maintain a collection](guide/maintenance.md)
 
 # Reference

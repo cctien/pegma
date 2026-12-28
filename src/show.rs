@@ -24,6 +24,7 @@ pub enum Detail {
 }
 
 /// `store` is `root` itself unless `root` is a shelf.
+#[allow(clippy::too_many_arguments)]
 pub fn render(
     root: &Path,
     store: &Path,
@@ -32,6 +33,7 @@ pub fn render(
     detail: Detail,
     metadata: &Metadata,
     cited_by: Option<&str>,
+    updates: &[String],
 ) -> Result<String> {
     let papers = map(&catalogue["papers"])?;
     crate::catalogue::require(papers, "paper", id)?;
@@ -65,6 +67,9 @@ pub fn render(
     }
     if let Some(label) = cited_by {
         writeln!(out, "Cited by: {label}")?;
+    }
+    for item in updates {
+        writeln!(out, "Update: {}", plain(item))?;
     }
     let methods = list(&paper["methods"])?;
     if !methods.is_empty() {
@@ -266,6 +271,7 @@ mod tests {
             Detail::Full,
             &Metadata::default(),
             None,
+            &[],
         )
         .unwrap();
         for expected in [
@@ -291,6 +297,7 @@ mod tests {
                 Detail::Full,
                 &Metadata::default(),
                 None,
+                &[],
             )
             .unwrap_err()
             .to_string()
@@ -308,6 +315,7 @@ mod tests {
             Detail::Full,
             &Metadata::default(),
             None,
+            &[],
         )
         .unwrap();
         assert!(out.contains("pegma update-papers paper"));

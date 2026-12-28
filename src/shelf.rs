@@ -1088,6 +1088,14 @@ impl Shelf {
         }
         self.save_selection(&selection, &added.selection)
     }
+    pub(crate) fn selected_view(&self, c: &Value) -> Result<Value> {
+        let definition = self.selection()?.definition;
+        view(
+            c,
+            &ids(&definition, "papers")?,
+            &ids(&definition, "repositories")?,
+        )
+    }
     pub(crate) fn selected_papers(&self) -> Result<Vec<String>> {
         ids(&self.selection()?.definition, "papers")
     }

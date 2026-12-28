@@ -7,16 +7,7 @@ use std::{
     io::Write,
     path::Path,
     process::{Command, Stdio},
-    sync::Mutex,
-    thread,
-    time::{Duration, Instant},
 };
-
-/// arXiv asks for at most one request every three seconds, over one connection.
-const ARXIV_INTERVAL: Duration = Duration::from_secs(3);
-static ARXIV_LAST: Mutex<Option<Instant>> = Mutex::new(None);
-static SCHOLAR_LAST: Mutex<Option<Instant>> = Mutex::new(None);
-static OPENREVIEW_LAST: Mutex<Option<Instant>> = Mutex::new(None);
 
 thread_local! {
     static UPDATE_REQUESTS: Cell<bool> = const { Cell::new(false) };
@@ -36,7 +27,11 @@ pub(crate) struct RateLimited {
 
 impl std::fmt::Display for RateLimited {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "HTTP 429 (rate limited)")
+        write!(
+            f,
+            "Provider cooldown (HTTP 429 or temporary failure), retry in {} seconds",
+            self.retry_at.saturating_sub(unix_seconds())
+        )
     }
 }
 
@@ -53,7 +48,7 @@ fn retry_at(headers: &str) -> Option<u64> {
     let mut retry_after = None;
     for line in headers.lines() {
         if line.starts_with("HTTP/") {
-            limited = line.split_whitespace().nth(1) == Some("429");
+            limited = matches!(line.split_whitespace().nth(1), Some("429" | "503"));
             retry_after = None;
         } else if let Some((name, value)) = line.split_once(':')
             && name.eq_ignore_ascii_case("retry-after")
@@ -77,33 +72,6 @@ fn retry_at(headers: &str) -> Option<u64> {
             .unwrap_or_else(|| now.saturating_add(900))
             .max(now.saturating_add(3))
     })
-}
-
-/// Space arXiv requests three seconds apart and OpenReview update requests one second apart.
-pub(crate) fn pace(url: &str) {
-    let host = url
-        .split_once("://")
-        .map_or(url, |(_, rest)| rest)
-        .split(['/', '?', '#', ':'])
-        .next()
-        .unwrap_or_default();
-    let updating = UPDATE_REQUESTS.get();
-    let (last, interval) = match host {
-        "arxiv.org" | "www.arxiv.org" | "export.arxiv.org" => (&ARXIV_LAST, ARXIV_INTERVAL),
-        "api.semanticscholar.org" => (&SCHOLAR_LAST, Duration::from_secs(1)),
-        "api2.openreview.net" | "api.openreview.net" if updating => {
-            (&OPENREVIEW_LAST, Duration::from_secs(1))
-        }
-        _ => return,
-    };
-    let mut last = last.lock().unwrap_or_else(|error| error.into_inner());
-    let wait = match *last {
-        Some(start) => interval.saturating_sub(start.elapsed()),
-        None if updating => interval,
-        None => Duration::ZERO,
-    };
-    thread::sleep(wait);
-    *last = Some(Instant::now());
 }
 
 pub(crate) fn curl(root: &Path, url: &str, file: Option<&Path>) -> Result<String> {
@@ -163,17 +131,22 @@ pub(crate) fn curl_secret(
 }
 
 fn request(root: &Path, url: &str, args: Vec<&str>, config: Option<&str>) -> Result<String> {
-    pace(url);
-    if config.is_none() && !UPDATE_REQUESTS.get() {
+    let permit = crate::limits::Permit::http(url)?;
+    if permit.is_none() && config.is_none() && !UPDATE_REQUESTS.get() {
         return run(root, &args);
     }
-    let headers = UPDATE_REQUESTS
-        .get()
+    let headers = (permit.is_some() || UPDATE_REQUESTS.get())
         .then(tempfile::NamedTempFile::new)
         .transpose()?;
     let mut command = Command::new(args[0]);
     if let Some(headers) = &headers {
         command.arg("--dump-header").arg(headers.path());
+    }
+    let mut args = args;
+    if permit.is_some()
+        && let Some(i) = args.iter().position(|a| *a == "--retry")
+    {
+        args[i + 1] = "0";
     }
     command.args(&args[1..]);
     let mut child = command
@@ -190,9 +163,24 @@ fn request(root: &Path, url: &str, args: Vec<&str>, config: Option<&str>) -> Res
         _ => drop(stdin),
     }
     let output = child.wait_with_output()?;
-    if let Some(headers) = headers
-        && let Some(retry_at) = retry_at(&String::from_utf8_lossy(&fs::read(headers.path())?))
-    {
+    let response = headers
+        .map(|h| fs::read(h.path()))
+        .transpose()?
+        .unwrap_or_default();
+    let response = String::from_utf8_lossy(&response);
+    let retry = retry_at(&response);
+    if let Some(permit) = permit {
+        let status = response
+            .lines()
+            .rfind(|l| l.starts_with("HTTP/"))
+            .and_then(|l| l.split_whitespace().nth(1));
+        permit.finish(
+            retry,
+            status.is_some_and(|s| s.starts_with('5'))
+                || matches!(output.status.code(), Some(6 | 7 | 28)),
+        )?;
+    }
+    if let Some(retry_at) = retry {
         return Err(RateLimited { retry_at }.into());
     }
     ensure!(
@@ -217,9 +205,7 @@ fn base_args() -> Vec<&'static str> {
         "15",
         "--max-time",
         "120",
-        // Retries cover timeouts and HTTP 408, 429 and 5xx responses; the fixed
-        // delay keeps retries to arXiv at its three-second interval (a server's
-        // longer Retry-After still wins).
+        // Discovery and paced providers handle cooldowns outside curl.
         "--retry",
         if UPDATE_REQUESTS.get() { "0" } else { "2" },
         "--retry-delay",
@@ -275,16 +261,5 @@ mod tests {
             retry_at("HTTP/2 429\r\nretry-after: Sat, 01 Jan 2050 00:00:00 GMT\r\n"),
             Some(2_524_608_000)
         );
-    }
-
-    #[test]
-    fn paces_only_arxiv() {
-        let start = Instant::now();
-        pace("https://api.crossref.org/works/10.1/x");
-        pace("https://openreview.net/pdf?id=x");
-        assert!(start.elapsed() < Duration::from_secs(1));
-        pace("https://export.arxiv.org/api/query?id_list=2305.17310");
-        pace("https://arxiv.org/pdf/2305.17310v1");
-        assert!(start.elapsed() >= ARXIV_INTERVAL);
     }
 }

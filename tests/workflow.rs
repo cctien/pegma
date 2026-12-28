@@ -137,6 +137,8 @@ cat "$PEGMA_TEST_ROOT/fixtures/feed.xml"
             .current_dir(self.root())
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("PEGMA_TEST_ROOT", self.root())
+            .env("XDG_CACHE_HOME", self.root().join(".git/test-cache"))
+            .env("XDG_CONFIG_HOME", self.root().join(".git/test-config"))
             .env("GIT_CONFIG_GLOBAL", self.dir.path().join("gitconfig"))
             .env_remove("OPENREVIEW_USERNAME")
             .env_remove("OPENREVIEW_PASSWORD")
@@ -1716,10 +1718,18 @@ fn update_openreview_compares_pdf_bytes_and_keeps_the_catalogue_identity() {
     assert!(String::from_utf8_lossy(&preview.stdout).contains("needs verification"));
     let requests = || fs::read_to_string(root.join("requests")).unwrap();
     assert!(!requests().contains("/pdf/firstHash.pdf"));
-    let compare = f.run_with(&["update-papers", key], &env);
+    assert!(
+        f.ok(&["outdated", key])
+            .contains("OpenReview PDF needs verification")
+    );
+    let compare = f.run_with(&["update", "--papers", "--available", key], &env);
     assert!(compare.status.success(), "{compare:?}");
     assert!(String::from_utf8_lossy(&compare.stdout).contains("is unchanged"));
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+    assert!(
+        !f.ok(&["outdated", key])
+            .contains("OpenReview PDF needs verification")
+    );
     let after_first_compare = requests();
     assert!(after_first_compare.contains("/pdf/firstHash.pdf"));
     let repeat = f.run_with(&["update-papers", key], &env);

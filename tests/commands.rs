@@ -107,6 +107,8 @@ esac
             .current_dir(self.root())
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("PEGMA_TEST_ROOT", self.root())
+            .env("XDG_CACHE_HOME", self.root().join(".git/test-cache"))
+            .env("XDG_CONFIG_HOME", self.root().join(".git/test-config"))
             .env_remove("OPENREVIEW_USERNAME")
             .env_remove("OPENREVIEW_PASSWORD")
             .env_remove("SEMANTIC_SCHOLAR_API_KEY")
@@ -939,4 +941,181 @@ fn attach_and_detach_by_repository_id_only_change_the_relationship() {
         f.ok(&["links", "b", "--code"]),
         "https://github.com/owner/r\n"
     );
+}
+
+#[test]
+fn discovery_checks_once_then_warns_offline_without_changing_files() {
+    let f = Fixture::new();
+    let root = f.root();
+    let before = fs::read(root.join("catalogue.yaml")).unwrap();
+    fs::write(
+        root.join("fixtures/counts.json"),
+        r#"[{"citationCount":17,"externalIds":{"DOI":"10.1234/a_b"},"venue":"Test conference"}]"#,
+    )
+    .unwrap();
+    let notices = f.ok(&["outdated", "a", "--refresh", "--json"]);
+    let report: serde_json::Value = serde_json::from_str(&notices).unwrap();
+    assert!(
+        report["papers"]["a"][0]
+            .as_str()
+            .unwrap()
+            .contains("arXiv v2 available"),
+        "{notices}"
+    );
+    let log = root.join("fixtures/requests");
+    let requests = fs::read(&log).unwrap();
+    write_script(
+        &root.join("bin/curl"),
+        "#!/bin/sh\necho called >> \"$PEGMA_TEST_ROOT/fixtures/requests\"\nexit 1\n",
+    );
+    assert_eq!(f.ok(&["outdated", "a", "--refresh", "--json"]), notices);
+    assert!(f.ok(&["show", "a"]).contains("arXiv v2 available"));
+    assert!(f.ok(&["show", "a"]).contains("Cited by: 17"));
+    assert!(f.ok(&["list", "--json"]).contains("arXiv v2 available"));
+    assert_eq!(f.ok(&["list", "--ids"]), "a\nb\n");
+    let opened = f.run(&["open", "a"]);
+    assert!(opened.status.success());
+    assert!(String::from_utf8_lossy(&opened.stderr).contains("arXiv v2 available"));
+    assert!(
+        f.ok(&["update", "a", "--papers", "--dry-run"])
+            .contains("arXiv v2 available")
+    );
+    f.ok(&["venues", "a", "--dry-run"]);
+    assert_eq!(fs::read(log).unwrap(), requests);
+    assert_eq!(fs::read(root.join("catalogue.yaml")).unwrap(), before);
+}
+
+#[test]
+fn schedule_previews_quote_the_store_and_do_not_write_units() {
+    let f = Fixture::new();
+    let preview = f.ok(&["schedule", "enable", "--dry-run"]);
+    assert!(preview.contains("outdated --refresh"));
+    assert!(!preview.contains("--available"));
+    let preview = f.ok(&["schedule", "enable", "--dry-run", "--notify", "--apply"]);
+    assert!(preview.contains("outdated --refresh --notify"));
+    assert!(preview.contains("update --papers --available"));
+    assert!(f.ok(&["schedule", "status"]).contains("No Pegma schedule"));
+    assert!(!f.root().join(".git/test-config/systemd").exists());
+}
+
+#[test]
+fn discovery_budget_resumes_and_does_not_query_a_provider_twice() {
+    let f = Fixture::new();
+    let config = f.root().join(".git/test-config/pegma");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("config.toml"),
+        "[updates]\nper_run = 1\ndaily_requests = 2\n",
+    )
+    .unwrap();
+    fs::write(
+        f.root().join("fixtures/counts.json"),
+        r#"[{"citationCount":42}]"#,
+    )
+    .unwrap();
+    let first = f.run(&["outdated", "a", "--refresh"]);
+    assert!(!first.status.success());
+    assert!(String::from_utf8_lossy(&first.stderr).contains("budget exhausted"));
+    assert!(f.ok(&["outdated", "a"]).contains("arXiv v2"));
+    assert!(!f.root().join("fixtures/requests").exists());
+    assert!(f.ok(&["outdated", "a", "--refresh"]).contains("arXiv v2"));
+    assert!(f.ok(&["show", "a"]).contains("Cited by: 42"));
+    let third = f.run(&["outdated", "b", "--refresh"]);
+    assert!(!third.status.success());
+    assert!(String::from_utf8_lossy(&third.stderr).contains("Daily discovery request budget"));
+}
+
+#[test]
+fn doi_and_conditional_website_checks_preserve_local_files() {
+    let f = Fixture::new();
+    let config = f.root().join(".git/test-config/pegma");
+    fs::create_dir_all(&config).unwrap();
+    let mut c = f.catalogue();
+    c["papers"]["a"]["sources"] =
+        serde_json::json!({"published_version":"https://doi.org/10.1234/item"});
+    c["papers"]["a"]["documents"][0]["source"] = "https://press.example.org/paper.pdf".into();
+    fs::write(
+        f.root().join("catalogue.yaml"),
+        serde_json::to_vec(&c).unwrap(),
+    )
+    .unwrap();
+    let pdf = f.root().join("papers/a/published.pdf");
+    let before = fs::read(&pdf).unwrap();
+    write_script(
+        &f.root().join("bin/curl"),
+        r#"#!/bin/sh
+printf '%s\n' "$*" >> "$PEGMA_TEST_ROOT/fixtures/network"
+while [ $# -gt 0 ]; do
+case "$1" in
+    --output) shift; out="$1" ;;
+    https://*) url="$1" ;;
+    'If-None-Match: "rev1"') validator=yes ;;
+esac
+shift
+done
+case "$url" in
+  *semanticscholar*) cat >/dev/null; echo '[{"citationCount":10}]' ;;
+  *crossref*) echo '{"message":{"DOI":"10.1234/item","updated-by":[{"DOI":"10.1234/erratum","type":"correction"}]}}' > "$out"; printf 200 ;;
+  *press.example.org*)
+    if [ "$validator" = yes ]; then printf '304\n{}'; exit; fi
+    cp "$PEGMA_TEST_ROOT/papers/a/published.pdf" "$out"
+    printf '\n%% changed\n' >> "$out"
+    printf '200\n%s' '{"etag":["\"rev1\""]}' ;;
+  *) exit 1 ;;
+esac
+"#,
+    );
+    let args = ["outdated", "--refresh", "a"];
+    let first = f.ok(&args);
+    assert!(first.contains("Crossref correction notice"), "{first}");
+    assert!(!first.contains("Publisher PDF"));
+    fs::write(
+        config.join("config.toml"),
+        "[updates]\nwebsites = ['press.example.org']\n",
+    )
+    .unwrap();
+    assert!(f.ok(&args).contains("Publisher PDF differs"));
+    let path = f.root().join(".git/pegma/discovery.json");
+    let mut cache: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for (key, obs) in cache.as_object_mut().unwrap() {
+        if key.starts_with("site:") {
+            obs["checked"] = 0.into();
+        }
+    }
+    fs::write(&path, serde_json::to_vec(&cache).unwrap()).unwrap();
+    assert!(f.ok(&args).contains("Publisher PDF differs"));
+    let log = fs::read_to_string(f.root().join("fixtures/network")).unwrap();
+    assert_eq!(log.matches("press.example.org").count(), 2);
+    assert!(log.contains("If-None-Match: \"rev1\""), "{log}");
+    assert_eq!(log.matches("api.crossref.org").count(), 1);
+    assert_eq!(fs::read(pdf).unwrap(), before);
+}
+
+#[test]
+fn schedule_manages_only_its_own_units() {
+    let f = Fixture::new();
+    write_script(
+        &f.root().join("bin/systemctl"),
+        r#"#!/bin/sh
+echo "$@" >> "$PEGMA_TEST_ROOT/fixtures/systemctl"
+"#,
+    );
+    let units = f.root().join(".git/test-config/systemd/user");
+    let timer = units.join("pegma-updates.timer");
+    let service = units.join("pegma-updates.service");
+    f.ok(&["schedule", "enable", "--notify"]);
+    assert!(f.ok(&["schedule", "status"]).contains("--refresh --notify"));
+    assert!(!f.run(&["schedule", "enable", "--apply"]).status.success());
+    f.ok(&["schedule", "disable", "--dry-run"]);
+    assert!(timer.exists() && service.exists());
+    f.ok(&["schedule", "disable"]);
+    assert!(!timer.exists() && !service.exists());
+    let calls = fs::read_to_string(f.root().join("fixtures/systemctl")).unwrap();
+    assert!(calls.contains("--user enable --now pegma-updates.timer"));
+    assert!(calls.contains("--user disable --now pegma-updates.timer"));
+    fs::write(&timer, "custom").unwrap();
+    assert!(!f.run(&["schedule", "enable"]).status.success());
+    assert!(!f.run(&["schedule", "disable"]).status.success());
+    assert!(!service.exists());
+    assert_eq!(fs::read_to_string(timer).unwrap(), "custom");
 }

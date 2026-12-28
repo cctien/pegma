@@ -121,7 +121,7 @@ struct VerifiedPdf {
 }
 
 #[derive(Default, Deserialize, Serialize)]
-struct Cache {
+pub(crate) struct Cache {
     arxiv: Provider<ArxivRevision>,
     openreview: Provider<openreview::PdfRevision>,
     verified: BTreeMap<String, VerifiedPdf>,
@@ -338,13 +338,7 @@ impl ReviewUpdate<'_> {
             crate::rename::vacant(&destination, None)?;
             None
         };
-        let revision_key = if let Some(attachment) = &revision.attachment {
-            attachment.clone()
-        } else if let Some(modified) = revision.modified {
-            format!("modified:{modified}")
-        } else {
-            format!("checked:{}", observation.checked_at)
-        };
+        let revision_key = review_key(revision, observation.checked_at);
         let document = index.map(|index| &paper["documents"][index]);
         if let Some(provenance) = document.map(|document| &document["openreview"]) {
             let older = match (provenance["modified"].as_i64(), revision.modified) {
@@ -416,26 +410,12 @@ impl ReviewUpdate<'_> {
     }
 }
 
-fn run_openreview(
-    root: &Path,
-    catalogue: &mut Value,
-    dry: bool,
-    ids: BTreeMap<String, String>,
-    cache: &mut Cache,
-) -> bool {
-    if ids.is_empty() {
-        return true;
-    }
-    let Some(client) = openreview::Client::from_env(root) else {
-        eprintln!(
-            "OpenReview: skipped {} submissions. Set {}",
-            ids.len(),
-            openreview::CREDENTIALS
-        );
-        return false;
-    };
-    let state = &mut cache.openreview;
-    state.observe("OpenReview", &ids, |batch| {
+fn observe_reviews(
+    state: &mut Provider<openreview::PdfRevision>,
+    ids: &BTreeMap<String, String>,
+    client: &openreview::Client,
+) {
+    state.observe("OpenReview", ids, |batch| {
         let mut found = client.revisions(false, batch)?;
         let missing: Vec<_> = batch
             .iter()
@@ -455,6 +435,28 @@ fn run_openreview(
         }
         Ok(found.into())
     });
+}
+
+fn run_openreview(
+    root: &Path,
+    catalogue: &mut Value,
+    dry: bool,
+    ids: BTreeMap<String, String>,
+    cache: &mut Cache,
+) -> bool {
+    if ids.is_empty() {
+        return true;
+    }
+    let Some(client) = openreview::Client::from_env(root) else {
+        eprintln!(
+            "OpenReview: skipped {} submissions. Set {}",
+            ids.len(),
+            openreview::CREDENTIALS
+        );
+        return false;
+    };
+    let state = &mut cache.openreview;
+    observe_reviews(state, &ids, &client);
     let mut complete = true;
     for (id, key) in ids {
         let result = state
@@ -494,12 +496,7 @@ pub(crate) fn run(root: &Path, catalogue: &mut Value, dry: bool, ids: Vec<String
     for key in ids {
         let paper = &catalogue["papers"][&key];
         let arxiv_id = crate::paper_id(paper);
-        let forums: std::collections::BTreeSet<_> = paper["sources"]["openreview"]
-            .as_str()
-            .and_then(openreview::forum_id)
-            .into_iter()
-            .chain(seq(&paper["documents"])?.iter().filter_map(review_source))
-            .collect();
+        let forums = forums(paper)?;
         if arxiv_id.is_none() && forums.is_empty() {
             println!("{key}: no supported update source");
         }
@@ -513,6 +510,17 @@ pub(crate) fn run(root: &Path, catalogue: &mut Value, dry: bool, ids: Vec<String
     if arxiv.is_empty() && openreview.is_empty() {
         return Ok(true);
     }
+    with_cache(root, |cache| {
+        let complete = net::update_requests(|| {
+            let arxiv_complete = run_arxiv(root, catalogue, dry, arxiv, &mut cache.arxiv);
+            let openreview_complete = run_openreview(root, catalogue, dry, openreview, cache);
+            arxiv_complete && openreview_complete
+        });
+        Ok(complete)
+    })
+}
+
+fn with_cache(root: &Path, operation: impl FnOnce(&mut Cache) -> Result<bool>) -> Result<bool> {
     let directory = crate::git::private_dir(root)?;
     fs::create_dir_all(&directory)?;
     let lock = fs::OpenOptions::new()
@@ -531,11 +539,7 @@ pub(crate) fn run(root: &Path, catalogue: &mut Value, dry: bool, ids: Vec<String
         .transpose()
         .with_context(|| format!("Invalid paper update cache at {}", path.display()))?
         .unwrap_or_default();
-    let complete = net::update_requests(|| {
-        let arxiv_complete = run_arxiv(root, catalogue, dry, arxiv, &mut cache.arxiv);
-        let openreview_complete = run_openreview(root, catalogue, dry, openreview, &mut cache);
-        arxiv_complete && openreview_complete
-    });
+    let complete = operation(&mut cache)?;
     let after = serde_json::to_vec(&cache)?;
     if before.as_deref() != Some(&after)
         && let Err(error) = crate::store::write(&path, &after)
@@ -554,5 +558,156 @@ pub(crate) fn selection(
     match shelf {
         Some(shelf) if ids.is_empty() => shelf.selected_papers(),
         _ => select(map(&catalogue["papers"])?, ids),
+    }
+}
+
+fn review_key(revision: &openreview::PdfRevision, checked_at: u64) -> String {
+    if let Some(attachment) = &revision.attachment {
+        attachment.clone()
+    } else if let Some(modified) = revision.modified {
+        format!("modified:{modified}")
+    } else {
+        format!("checked:{}", checked_at)
+    }
+}
+
+fn forums(paper: &Value) -> Result<std::collections::BTreeSet<String>> {
+    Ok(paper["sources"]["openreview"]
+        .as_str()
+        .and_then(openreview::forum_id)
+        .into_iter()
+        .chain(seq(&paper["documents"])?.iter().filter_map(review_source))
+        .collect())
+}
+
+/// Discovery checks metadata only, even for missing local documents.
+pub fn probe(root: &Path, c: &Value, ids: &[String]) -> Result<bool> {
+    with_cache(root, |cache| {
+        let mut arxiv = BTreeMap::new();
+        let mut reviews = BTreeMap::new();
+        let now = net::unix_seconds();
+        for key in ids {
+            let paper = &c["papers"][key];
+            let interval = crate::discovery::interval(paper)?;
+            if let Some(id) = crate::paper_id(paper)
+                && !cache.arxiv.observations.get(&id).is_some_and(|o| {
+                    now.checked_sub(o.checked_at)
+                        .is_some_and(|age| age < interval)
+                })
+            {
+                register(&mut arxiv, id, key)?;
+            }
+            for id in forums(paper)? {
+                if !cache.openreview.observations.get(&id).is_some_and(|o| {
+                    now.checked_sub(o.checked_at)
+                        .is_some_and(|age| age < interval)
+                }) {
+                    register(&mut reviews, id, key)?;
+                }
+            }
+        }
+        cache.arxiv.observe("arXiv", &arxiv, |batch| {
+            arxiv_revisions(root, batch).map(Batch::from)
+        });
+        if !reviews.is_empty() {
+            if let Some(client) = openreview::Client::from_env(root) {
+                observe_reviews(&mut cache.openreview, &reviews, &client);
+            } else {
+                eprintln!("OpenReview skipped. Set {}", openreview::CREDENTIALS);
+                return Ok(false);
+            }
+        }
+        Ok(arxiv.keys().all(|id| cache.arxiv.fresh(id).is_some())
+            && reviews
+                .keys()
+                .all(|id| cache.openreview.fresh(id).is_some()))
+    })
+}
+
+impl Cache {
+    pub fn read(root: &Path) -> Result<Self> {
+        let path = crate::git::private_dir(root)?.join("paper-updates.json");
+        Ok(crate::store::read_optional(&path)?
+            .map(|data| serde_json::from_slice(&data))
+            .transpose()?
+            .unwrap_or_default())
+    }
+    pub fn recent_publication(&self, id: &str) -> Option<arxiv::Publication> {
+        self.arxiv.fresh(id)?;
+        self.publication(id)
+    }
+    pub fn publication(&self, id: &str) -> Option<arxiv::Publication> {
+        let entry = &self.arxiv.observations.get(id)?.value.as_ref()?.entry;
+        arxiv::publications(entry).ok()?.remove(id)
+    }
+    pub fn notices(&self, key: &str, paper: &Value) -> Result<Vec<String>> {
+        Ok(self.changes(key, paper)?.0)
+    }
+    pub fn pending(&self, key: &str, paper: &Value) -> Result<bool> {
+        Ok(self.changes(key, paper)?.1)
+    }
+    fn changes(&self, key: &str, paper: &Value) -> Result<(Vec<String>, bool)> {
+        let mut pending = false;
+        let mut out = Vec::new();
+        if let Some(id) = crate::paper_id(paper)
+            && let Some(obs) = self.arxiv.observations.get(&id)
+            && let Some(revision) = &obs.value
+        {
+            let n = papers::local_version(paper, &id)?;
+            if revision.version > n {
+                pending = true;
+                let installed = if n == 0 {
+                    "no local copy".into()
+                } else {
+                    format!("local v{n}")
+                };
+                out.push(format!(
+                    "arXiv v{} available ({installed}, checked {})",
+                    revision.version,
+                    net::civil_date((obs.checked_at / 86400) as i64)
+                ));
+            }
+            if !crate::list::has_published(paper)?
+                && let Some(info) = self.publication(&id)
+                && let Some(source) = info.doi.map(|d| crate::doi::url(&d)).or(info.journal_ref)
+            {
+                out.push(format!("Publication reported by arXiv: {source}"));
+            }
+        }
+        for id in forums(paper)? {
+            let Some(observation) = self.openreview.observations.get(&id) else {
+                continue;
+            };
+            let Some(revision) = &observation.value else {
+                continue;
+            };
+            let candidate = review_key(revision, observation.checked_at);
+            let Some(i) = review_document(paper, &id)? else {
+                if revision.venue.is_some() {
+                    pending = true;
+                    out.push(format!("OpenReview PDF available ({id})"));
+                }
+                continue;
+            };
+            let installed = &paper["documents"][i]["openreview"];
+            if installed["revision"].as_str() == Some(&candidate)
+                || self
+                    .verified
+                    .get(&format!("{id}:{key}"))
+                    .is_some_and(|v| v.revision == candidate)
+                || installed["observed_at"]
+                    .as_u64()
+                    .is_some_and(|t| t > observation.checked_at)
+                || installed["modified"]
+                    .as_i64()
+                    .zip(revision.modified)
+                    .is_some_and(|(old, new)| old > new)
+            {
+                continue;
+            }
+            pending = true;
+            out.push(format!("OpenReview PDF needs verification ({id})"));
+        }
+        Ok((out, pending))
     }
 }

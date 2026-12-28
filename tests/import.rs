@@ -100,6 +100,8 @@ cat "$PEGMA_TEST_ROOT/feed.xml"
             .args(args)
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("PEGMA_TEST_ROOT", self.root())
+            .env("XDG_CACHE_HOME", self.root().join(".git/test-cache"))
+            .env("XDG_CONFIG_HOME", self.root().join(".git/test-config"))
             .output()
             .unwrap()
     }
@@ -615,6 +617,69 @@ fn update_previews_reuse_cached_versions_and_defer_rate_limits() {
     assert_eq!(f.requests(), requests + 2);
     let deferred = f.run(&status);
     assert_eq!(deferred.status.code(), Some(1));
+    // The provider cooldown also protects a store with no observations.
+    fs::remove_file(f.root().join(".git/pegma/paper-updates.json")).unwrap();
+    assert_eq!(f.run(&status).status.code(), Some(1));
     assert_eq!(f.requests(), requests + 2);
     assert_eq!(fs::read(f.root().join("catalogue.yaml")).unwrap(), before);
+}
+
+#[test]
+fn opt_in_retention_and_cached_revision_selection() {
+    let f = Fixture::new();
+    let id = "example2023_a_b_random";
+    fs::write(f.root().join(".gitignore"), "/requests\n").unwrap();
+    let config = f.root().join(".git/test-config/pegma");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("config.toml"),
+        "reading_version = 'arxiv'\n[updates]\nkeep_revisions = true\n",
+    )
+    .unwrap();
+    success(&f.run(&["add", "https://arxiv.org/abs/2305.17310"]));
+    fs::write(
+        f.root().join("feed.xml"),
+        include_str!("fixtures/arxiv.xml").replace("2305.17310v2", "2305.17310v3"),
+    )
+    .unwrap();
+    git::commit_fixture(f.root());
+    let before = f.requests();
+    success(&f.run(&["update", "--papers", "--available"]));
+    assert_eq!(f.requests(), before);
+    success(&f.run(&["update", "--papers", "--dry-run", id]));
+    assert!(
+        String::from_utf8_lossy(&f.run(&["outdated", id]).stdout).contains("arXiv v3 available")
+    );
+    success(&f.run(&["update", "--papers", "--available", id]));
+    let paths = f.run(&["paths", id, "--pdf"]);
+    success(&paths);
+    let lines = String::from_utf8(paths.stdout).unwrap();
+    assert!(
+        lines.contains("2305.17310v2.pdf") && lines.contains("2305.17310v3.pdf"),
+        "{lines}"
+    );
+    let exe = f.root().join("bin/xdg-open");
+    fs::write(
+        &exe,
+        "#!/bin/sh\nprintf '%s' \"$1\" > \"$PEGMA_TEST_ROOT/.git/opened\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    success(&f.run(&["open", id]));
+    assert!(
+        fs::read_to_string(f.root().join(".git/opened"))
+            .unwrap()
+            .ends_with("v3.pdf")
+    );
+    let older = f.run(&["open", id, "--arxiv", "2"]);
+    success(&older);
+    assert!(String::from_utf8_lossy(&older.stderr).contains("Local v3"));
+    assert!(
+        fs::read_to_string(f.root().join(".git/opened"))
+            .unwrap()
+            .ends_with("v2.pdf")
+    );
+    assert!(
+        !String::from_utf8_lossy(&f.run(&["outdated", id]).stdout).contains("arXiv v3 available")
+    );
 }

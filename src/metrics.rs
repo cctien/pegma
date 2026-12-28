@@ -49,6 +49,8 @@ pub enum Mode {
 struct Observation {
     checked_at: u64,
     citation_count: Option<u64>,
+    #[serde(default)]
+    publication: Option<crate::venues::Scholar>,
 }
 
 impl Observation {
@@ -96,6 +98,16 @@ impl Counts {
         })
     }
 
+    pub fn publication(&self, key: &str) -> Option<&crate::venues::Scholar> {
+        self.cache.get(key)?.publication.as_ref()
+    }
+    pub fn recent_publication(&self, key: &str) -> Option<&crate::venues::Scholar> {
+        self.cache
+            .get(key)
+            .filter(|o| o.fresh(net::unix_seconds()))?
+            .publication
+            .as_ref()
+    }
     pub fn sort(&self, c: &Value, ids: &mut [String]) {
         ids.sort_by_cached_key(|id| {
             Reverse(
@@ -166,9 +178,15 @@ fn load(root: &Path, c: &Value, ids: &[String], mode: Mode, cache: &mut Cache) -
     let pending: Vec<_> = keys.into_iter().filter(|k| needed(k, cache)).collect();
     let mut unmatched = Vec::new();
     for chunk in pending.chunks(scholar::CHUNK) {
-        let records = scholar::batch(root, chunk, "citationCount").context(
+        let records = scholar::batch(
+            root,
+            chunk,
+            "citationCount,venue,year,externalIds,publicationVenue",
+        )
+        .context(
             "Could not update Semantic Scholar counts. Showing cached values where available",
         )?;
+        let mut publications = crate::venues::scholar(records.clone(), chunk)?;
         let checked_at = net::unix_seconds();
         // Validate the entire batch before replacing any observations.
         let mut batch = Vec::new();
@@ -191,6 +209,7 @@ fn load(root: &Path, c: &Value, ids: &[String], mode: Mode, cache: &mut Cache) -
                 Observation {
                     checked_at,
                     citation_count,
+                    publication: publications.remove(key),
                 },
             ));
         }
@@ -294,6 +313,7 @@ mod tests {
         let observation = Observation {
             checked_at: 1,
             citation_count: Some(0),
+            publication: None,
         };
         assert!(!observation.fresh(0));
         assert!(observation.fresh(WEEK));

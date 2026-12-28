@@ -191,12 +191,14 @@ pub fn list(
     if args.ids {
         return Ok(ids.iter().map(|id| format!("{id}\n")).collect());
     }
+    let notices = crate::discovery::cached(store, catalogue, &ids);
     if args.json {
         let records = ids
             .iter()
             .map(|id| {
                 Ok(serde_json::json!({
                     "id": id,
+                    "updates":notices.paper(id),
                     "paper": serde_json::to_value(&catalogue["papers"][id])?,
                 }))
             })
@@ -236,6 +238,9 @@ pub fn list(
         let mut title = crate::show::plain(text(&paper["title"])?);
         if !methods.is_empty() {
             title.push_str(&format!(" ({})", crate::show::plain(&methods)));
+        }
+        if !notices.paper(id).is_empty() {
+            tags.push("updates".into());
         }
         let tags = format!("[{}]", tags.join(", "));
         // On a terminal, the title gives way so each paper keeps to one line.

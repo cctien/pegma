@@ -135,6 +135,7 @@ Pull fast-forwards the store before rebuilding the selected shelves, and push pu
 | Catalogue and storage | `catalogue`, `identity`, `documents`, `policy`, `git`, `lfs`, `net` |
 | Import and metadata | `add`, `attach`, `arxiv`, `openreview`, `doi`, `dagstuhl`, `pmlr`, `books`, `web`, `scholar`, `metrics`, `venues` |
 | Paper files and records | `edit`, `infer_ids`, `merge`, `update`, `papers`, `source`, `html`, `rename`, `prune`, `bib`, `citations` |
+| Discovery and background checks | `discovery`, `monitor`, `limits`, `schedule` |
 | Code | `repository`, `submodule`, `code`, `findcode` |
 | Store and shelves | `store`, `shelf`, `shelf::definitions`, `shelf::named`, `shelf::graph`, `shelf::search`, `mirror`, `maintenance`, `publish` |
 | Reading and navigation | `list`, `search`, `term`, `show`, `locate`, `urls`, `reading`, `tex`, `pdftext`, `picker`, `graph`, `status`, `check`, `complete` |
@@ -185,7 +186,15 @@ Every module starts with a `//!` comment saying what it is responsible for.
    The latest observations live in `pegma/semantic-scholar.json` in the store's common Git directory.
    A separate advisory lock serializes refreshes. Readers see complete batches through atomic file replacement.
    Ordinary `show`, `list --sort citations` and `metrics --offline` never refresh the cache.
-   The one other fetch is `web`'s, in which a headless Chromium-family browser renders a web page,
+   `outdated` derives notices from observations and current documents. Only `--refresh` contacts providers.
+   Discovery and scheduled installations charge a shared daily budget in the user cache directory.
+   `limits` serializes each provider across processes, persists cooldowns and holds its permit through the response.
+   `monitor` checks DOI relations and user-selected HTTPS sources. The store's private `discovery.json` holds
+   observations, fingerprints and HTTP validators behind a separate lock. `metrics` caches publication data from
+   the same batch as citation counts. Ordinary readers never fetch to populate a notice.
+   `update` resolves a shelf's intended selection before dispatching existing code and paper updates.
+   `schedule` manages optional systemd user units outside the collection and writes no credentials.
+   For web imports, a headless Chromium-family browser can render a web page,
    since pages built by scripts arrive empty through curl.
 7. **Shelves are generated.**
    A shelf's `catalogue.yaml`, `papers/`, and `code/` come from the store,

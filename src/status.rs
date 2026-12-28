@@ -124,29 +124,18 @@ fn remote(root: &Path, c: &Value, store: &Path) -> Result<String> {
             ))
         })
         .collect();
-    // ls-remote is network-bound; query a few repositories at a time.
+    // All remote checks share the per-user Git request gate.
     let mut results = Vec::new();
-    for chunk in repos.chunks(8) {
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = chunk
-                .iter()
-                .map(|(id, url, path)| {
-                    scope.spawn(move || {
-                        let head = code::remote_head(root, url).map(|(_, sha)| sha);
-                        (
-                            id.clone(),
-                            crate::submodule::pinned(store, path).ok().flatten(),
-                            head,
-                        )
-                    })
-                })
-                .collect();
-            for handle in handles {
-                if let Ok(result) = handle.join() {
-                    results.push(result);
-                }
-            }
-        });
+    for (id, url, path) in repos {
+        if code::tracking(&id)? == crate::policy::Tracking::Pinned {
+            continue;
+        }
+        let head = code::target(root, &id, &url).map(|(_, sha)| sha);
+        results.push((
+            id,
+            crate::submodule::pinned(store, &path).ok().flatten(),
+            head,
+        ));
     }
     let (mut behind, mut failed, mut lines) = (Vec::new(), Vec::new(), Vec::new());
     for (id, split, head) in results {

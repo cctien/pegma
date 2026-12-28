@@ -145,6 +145,9 @@ pub(super) enum Action {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Manage optional systemd user checks for a store.
+    #[command(subcommand)]
+    Schedule(crate::schedule::Action),
     /// Manage shelves.
     #[command(subcommand)]
     Shelf(ShelfAction),
@@ -522,7 +525,7 @@ pub(super) enum Action {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Move the store's code to upstream default branches, commit, and refresh the shelf.
+    /// Update the store's code according to its tracking policy, commit, and refresh the shelf.
     #[command(after_long_help = "Examples:\n  pegma code --dry-run")]
     Code {
         /// Report the updates without making them.
@@ -552,6 +555,19 @@ pub(super) enum Action {
         #[arg(add = ArgValueCandidates::new(complete::papers))]
         ids: Vec<String>,
     },
+    /// List cached paper, publication and code notices. Only --refresh contacts providers.
+    #[command(
+        after_long_help = "Examples:\n  pegma outdated\n  pegma outdated grit --refresh\n  pegma outdated --in-store --json"
+    )]
+    Outdated(crate::discovery::Outdated),
+    /// Update papers and code, refresh metrics and check for publication changes.
+    ///
+    /// Select one or more categories to restrict the update. Metadata discoveries
+    /// are suggestions for review. Only a clean store can install files.
+    #[command(
+        after_long_help = "Examples:\n  pegma update --dry-run\n  pegma update grit --papers\n  pegma update --code --metrics"
+    )]
+    Update(crate::discovery::Update),
     /// Check arXiv and OpenReview for missing or newer PDFs.
     ///
     /// With no IDs, check this shelf or the full store when run there. Previews can contact
@@ -616,6 +632,9 @@ const GROUPS: [(&str, &[&str]); 7] = [
         &[
             "status",
             "check",
+            "schedule",
+            "outdated",
+            "update",
             "update-papers",
             "venues",
             "sources",

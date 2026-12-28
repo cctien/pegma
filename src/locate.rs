@@ -14,7 +14,7 @@ pub struct What {
     #[arg(long, group = "what", conflicts_with = "web")]
     pub versions: bool,
     /// Open the newest local arXiv PDF or a specific revision number.
-    #[arg(long,group="what",conflicts_with="web",num_args=0..=1,value_name="N")]
+    #[arg(long, group = "what", conflicts_with = "web", num_args = 0..=1, value_name = "N")]
     pub arxiv: Option<Option<std::num::NonZeroU32>>,
     /// Only local OpenReview PDFs.
     #[arg(long, group = "what", conflicts_with = "web")]
@@ -358,10 +358,8 @@ pub fn lines(record: &serde_json::Value, target: Target) -> Result<Vec<String>> 
         ),
         // Without recorded HTML, arXiv's page for its latest revision, if any.
         Target::Html => {
-            let recorded: Vec<String> = record["pdfs"]
-                .as_array()
+            let recorded: Vec<_> = html_revisions(record)
                 .into_iter()
-                .flatten()
                 .filter_map(|e| e["html"]["url"].as_str().map(str::to_owned))
                 .collect();
             let latest = record["arxiv"]
@@ -408,13 +406,27 @@ pub fn section_anchor(markdown: &str, wanted: &str) -> Option<String> {
             .unzip();
     named(&labels, wanted).map(|at| anchors[at].clone())
 }
-/// The arXiv HTML URL of a section, from the newest revision whose HTML is saved.
-pub fn section_url(root: &Path, record: &serde_json::Value, section: &str) -> Result<String> {
-    let id = record["id"].as_str().unwrap_or_default();
-    let html = record["pdfs"]
+fn html_revisions(record: &serde_json::Value) -> Vec<&serde_json::Value> {
+    let mut docs = record["pdfs"]
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|e| e["html"]["url"].is_string())
+        .collect::<Vec<_>>();
+    docs.sort_by_key(|doc| {
+        doc["arxiv"]
+            .as_str()
+            .and_then(|id| id.rsplit_once('v'))
+            .and_then(|(_, v)| v.parse::<u32>().ok())
+            .unwrap_or_default()
+    });
+    docs
+}
+/// The arXiv HTML URL of a section, from the newest revision whose HTML is saved.
+pub fn section_url(root: &Path, record: &serde_json::Value, section: &str) -> Result<String> {
+    let id = record["id"].as_str().unwrap_or_default();
+    let html = html_revisions(record)
+        .into_iter()
         .rev()
         .find_map(|e| Some((e["html"]["url"].as_str()?, e["html"]["path"].as_str()?)));
     let (url, path) = html.with_context(|| {

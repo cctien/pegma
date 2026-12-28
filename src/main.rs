@@ -16,6 +16,7 @@ mod cli;
 mod code;
 mod complete;
 mod dagstuhl;
+mod discovery;
 mod documents;
 mod doi;
 mod edit;
@@ -26,12 +27,14 @@ mod html;
 mod identity;
 mod infer_ids;
 mod lfs;
+mod limits;
 mod list;
 mod locate;
 mod maintenance;
 mod merge;
 mod metrics;
 mod mirror;
+mod monitor;
 mod net;
 mod openreview;
 mod papers;
@@ -44,6 +47,7 @@ mod publish;
 mod reading;
 mod rename;
 mod repository;
+mod schedule;
 mod scholar;
 mod search;
 mod shelf;
@@ -87,7 +91,8 @@ fn effect(action: &Action) -> Effect {
         }
     };
     match action {
-        Action::Show { .. }
+        Action::Outdated(_)
+        | Action::Show { .. }
         | Action::InferIds
         | Action::Metrics(_)
         | Action::List(_)
@@ -108,6 +113,7 @@ fn effect(action: &Action) -> Effect {
         }
         Action::Add(args) => change(args.dry_run),
         Action::Attach(args) => change(args.dry_run),
+        Action::Update(args) => change(args.dry_run || !args.modifies()),
         Action::Detach { dry_run, .. } => change(*dry_run),
         Action::Bib {
             upgrade,
@@ -139,7 +145,8 @@ fn effect(action: &Action) -> Effect {
         | Action::RenamePdfs { dry_run, .. }
         | Action::UpdatePapers { dry_run, .. }
         | Action::Sources { dry_run, .. } => change(*dry_run),
-        Action::Shelf(_)
+        Action::Schedule(_)
+        | Action::Shelf(_)
         | Action::Include { .. }
         | Action::Exclude { .. }
         | Action::Refresh { .. }
@@ -291,6 +298,9 @@ fn main() -> Result<()> {
     );
     let invocation = std::env::current_dir()?;
     let explicit = cli.store.as_ref().map(|path| invocation.join(path));
+    if let Some(Action::Schedule(action)) = &cli.action {
+        return schedule::run(action, explicit.as_deref(), &invocation);
+    }
     let cwd = invocation_directory(&cli, invocation, all_shelves)?;
     let can_use_store = can_use_store(&cli, all_shelves);
     let action = match cli.action {
@@ -672,7 +682,12 @@ fn main() -> Result<()> {
     } else {
         Vec::new()
     };
-    let (added, complete) = if let Action::UpdatePapers { dry_run, ids } = action {
+    let (added, complete) = if let Action::Update(args) = action {
+        (
+            add::Added::default(),
+            discovery::run(root, &mut c, shelf, args)?,
+        )
+    } else if let Action::UpdatePapers { dry_run, ids } = action {
         let ids = update::selection(&c, shelf, ids)?;
         (
             add::Added::default(),
@@ -717,7 +732,7 @@ fn main() -> Result<()> {
     }
     anyhow::ensure!(
         complete,
-        "Some paper sources could not be checked or updated"
+        "Some paper sources could not be checked or updated. Review any deferred requests above"
     );
     Ok(())
 }
@@ -802,6 +817,7 @@ fn dispatch(
                 return Ok(add::Added::default());
             }
             let paper = &c["papers"][&id];
+            let notices = discovery::cached(store, c, std::slice::from_ref(&id));
             let metadata = bib::Metadata::read(root, paper);
             let counts = metrics::lookup(
                 store,
@@ -825,6 +841,7 @@ fn dispatch(
                 record["additional_urls"] = serde_json::to_value(links.additional_urls)?;
                 record["locations"] =
                     serde_json::to_value(locate::lines(&record, locate::Target::Default)?)?;
+                record["updates"] = serde_json::json!(notices.paper(&id));
                 record["authors"] = serde_json::json!(metadata.authors);
                 record["year"] = serde_json::json!(metadata.year);
                 record["metrics"] = serde_json::json!(count);
@@ -842,11 +859,22 @@ fn dispatch(
                 });
                 print!(
                     "{}",
-                    show::render(root, store, c, &id, detail, &metadata, cited_by.as_deref())?
+                    show::render(
+                        root,
+                        store,
+                        c,
+                        &id,
+                        detail,
+                        &metadata,
+                        cited_by.as_deref(),
+                        notices.paper(&id)
+                    )?
                 );
             }
             counts.finish(metrics)?;
         }
+        Action::Outdated(args) => discovery::outdated(store, c, args)?,
+        Action::Update(_) => unreachable!("update is scoped before dispatch"),
         Action::Metrics(args) => metrics::run(root, store, c, args)?,
         Action::List(args) => print!(
             "{}",
@@ -910,7 +938,7 @@ fn dispatch(
         } => bib::upgrade(root, c, dry_run, from, ids)?,
         Action::FindCode { ids } => findcode::find_code(root, c, ids)?,
         Action::Open { term, what } => {
-            let status = picker::open(root, c, term, what)?;
+            let status = picker::open(root, store, c, term, what)?;
             if status != 0 {
                 std::process::exit(status);
             }
@@ -986,7 +1014,8 @@ fn dispatch(
                 *follow = Follow::Moved(old, new);
             }
         }
-        Action::Shelf(_)
+        Action::Schedule(_)
+        | Action::Shelf(_)
         | Action::Include { .. }
         | Action::Exclude { .. }
         | Action::Refresh { .. }

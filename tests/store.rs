@@ -132,6 +132,7 @@ impl Fixture {
         let mut command = Command::new(env!("CARGO_BIN_EXE_pegma"));
         command
             .env("PEGMA_BROWSER", "none")
+            .env("XDG_CACHE_HOME", self.path("cache"))
             .args(args)
             .current_dir(dir)
             .env("GIT_CONFIG_GLOBAL", self.path("gitconfig"))
@@ -2346,4 +2347,41 @@ printf '[{"citationCount":13}]'
     for dir in [&store, &shelf, &other] {
         assert!(f.git(dir, &["status", "--porcelain"]).is_empty());
     }
+}
+
+#[test]
+fn scoped_code_update_tracks_stable_tags_and_honours_pins() {
+    let f = Fixture::new();
+    let (store, shelf) = f.shelf();
+    let upstream = f.path("upstream");
+    f.git(&upstream, &["tag", "v1.0.0"]);
+    fs::write(upstream.join("stable.py"), "stable").unwrap();
+    f.git(&upstream, &["add", "."]);
+    f.git(&upstream, &["commit", "-qm", "Stable"]);
+    f.git(&upstream, &["tag", "-a", "v1.2.0", "-m", "Release"]);
+    fs::write(upstream.join("next.py"), "preview").unwrap();
+    f.git(&upstream, &["add", "."]);
+    f.git(&upstream, &["commit", "-qm", "Next"]);
+    f.git(&upstream, &["tag", "v1.3.0-rc.1"]);
+    let config = f.path("config/pegma/config.toml");
+    let initial = fs::read_to_string(&config).unwrap();
+    let set = |mode: &str| {
+        fs::write(
+            &config,
+            format!("{initial}\n[updates.repositories]\nR = \"{mode}\"\n"),
+        )
+        .unwrap()
+    };
+    set("tags");
+    f.ok(&shelf, &["update", "b", "--code"]);
+    assert!(!store.join("code/R/stable.py").exists());
+    let preview = f.ok(&shelf, &["update", "a", "--code", "--dry-run"]);
+    assert!(preview.contains("refs/tags/v1.2.0"), "{preview}");
+    assert!(!store.join("code/R/stable.py").exists());
+    f.ok(&shelf, &["update", "a", "--code"]);
+    assert!(shelf.join("code/R/stable.py").exists());
+    assert!(!shelf.join("code/R/next.py").exists());
+    set("pinned");
+    assert!(f.ok(&shelf, &["update", "--code"]).contains("pinned"));
+    assert!(!store.join("code/R/next.py").exists());
 }

@@ -14,6 +14,7 @@ use std::{borrow::Cow, io::IsTerminal, path::Path, process::Command, sync::Arc};
 
 #[derive(Clone)]
 struct Candidate {
+    id: String,
     path: String,
     label: String,
     /// The PDF's arXiv HTML, if recorded.
@@ -97,6 +98,7 @@ fn pdf_candidates(
             ensure!(local(root, path)?.is_file(), "PDF is not a file: {path}");
             let html = doc["html"]["url"].as_str().map(str::to_owned);
             result.push(Candidate {
+                id: text(id)?.into(),
                 path: path.into(),
                 label: format!(
                     "{} | {} | {} | {} | {}{}",
@@ -239,6 +241,7 @@ pub(crate) fn choose_paper(
             .collect::<Result<Vec<_>>>()?
             .join(" / ");
         candidates.push(Candidate {
+            id: text(id)?.into(),
             html: None,
             path: text(id)?.to_owned(),
             label: format!(
@@ -286,6 +289,7 @@ pub fn browse_url(remote: &str) -> String {
 
 pub(super) fn open(
     root: &Path,
+    store: &Path,
     catalogue: &Value,
     query: Option<String>,
     what: What,
@@ -303,7 +307,7 @@ pub(super) fn open(
             }
             None => None,
         };
-        let candidates = pdf_candidates(root, catalogue, &what, |id| {
+        let mut candidates = pdf_candidates(root, catalogue, &what, |id| {
             only.as_ref().is_none_or(|o| o.iter().any(|o| o == id))
         })?;
         if candidates.is_empty() {
@@ -315,6 +319,20 @@ pub(super) fn open(
                     .unwrap_or_default()
             );
             return Ok(1);
+        }
+        let ids = only.clone().unwrap_or_else(|| {
+            candidates
+                .iter()
+                .map(|item| item.id.clone())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        });
+        let notices = crate::discovery::cached(store, catalogue, &ids);
+        for item in &mut candidates {
+            if let Some(first) = notices.paper(&item.id).first() {
+                item.label.push_str(&format!(" | {}", display(first)));
+            }
         }
         let preferred = target == Target::Default && opening()? == Opening::Html;
         let (path, by_key) = if candidates.len() == 1 && only.is_some() {
@@ -329,10 +347,29 @@ pub(super) fn open(
                 by_key,
             )
         };
-        let html = candidates
+        let chosen = candidates
             .iter()
             .find(|c| c.path == path)
-            .and_then(|c| c.html.as_deref());
+            .context("No matching PDF")?;
+        for note in notices.paper(&chosen.id) {
+            eprintln!("{}: {}", display(&chosen.id), display(note));
+        }
+        let paper = &catalogue["papers"][&chosen.id];
+        if let Some(doc) = seq(&paper["documents"])?
+            .iter()
+            .find(|d| d["path"].as_str() == Some(path.as_str()))
+            && let Some(reference) = crate::documents::arxiv(paper, doc)?
+            && let Some(version) = reference.version
+        {
+            let latest = crate::papers::local_version(paper, &reference.id)?;
+            if version < latest {
+                eprintln!(
+                    "{}: opening arXiv v{version}. Local v{latest} is also available.",
+                    display(&chosen.id)
+                );
+            }
+        }
+        let html = chosen.html.as_deref();
         match html {
             Some(url) if by_key || preferred => xdg_open(url.as_ref())?,
             Some(_) | None => {
@@ -348,6 +385,9 @@ pub(super) fn open(
     let Some(id) = id.filter(|_| status == 0) else {
         return Ok(status);
     };
+    for note in crate::discovery::cached(store, catalogue, std::slice::from_ref(&id)).paper(&id) {
+        eprintln!("{}: {}", display(&id), display(note));
+    }
     let record = locate::record(root, catalogue, &id, false)?;
     let lines = match &what.section {
         Some(section) => vec![locate::section_url(root, &record, section)?],
@@ -447,12 +487,14 @@ mod tests {
     fn fuzzy_filter_selects_by_title_method_and_path() {
         let entries = vec![
             Candidate {
+                id: String::new(),
                 html: None,
                 path: "papers/fakeedge/published.pdf".into(),
                 label: "FakeEdge | Dataset Shift | published | papers/fakeedge/published.pdf"
                     .into(),
             },
             Candidate {
+                id: String::new(),
                 html: Some("https://arxiv.org/html/2602.01553v3".into()),
                 path: "papers/pencil/preprint-v3.pdf".into(),
                 label: "PENCIL | Plain Transformers | arXiv v3 | papers/pencil/preprint-v3.pdf"

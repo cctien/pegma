@@ -332,7 +332,7 @@ Code imports create local Git commits but do not push.
 A no-op re-add also succeeds without requiring a clean working tree.
 
 Keep code current with `pegma code` or `pegma code <id>`.
-Each submodule moves to its upstream default branch, and the new commits are committed together.
+By default each submodule moves to its upstream default branch. You can also [track stable tags or pin code](updates.md#configure-the-checks). Pegma commits the new pins together.
 Run from a shelf, it updates the store and then the shelf's copies.
 Other shelves pick the changes up at their next `pegma refresh`.
 A cron job or systemd timer running `pegma code --in-store` keeps the store's imported code current.

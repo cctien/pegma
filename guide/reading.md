@@ -85,6 +85,8 @@ The output and target flags still apply.
 Use `paths` for files and directories, `links` for URLs, and `open` to launch an application.
 In a shelf, paths point to the shelf's copies. Add `--in-store` to use the originals.
 
+See [cached update notices](updates.md#check-before-reading) for revision warnings in the picker and paper summaries.
+
 ### Google Scholar
 
 ```sh

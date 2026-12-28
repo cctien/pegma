@@ -129,11 +129,13 @@ To save a separate copy for a manuscript and preview available updates, run
 
 ```sh
 pegma bib > manuscript.bib
-pegma update-papers --dry-run
+pegma outdated --refresh
+pegma update --dry-run
 pegma bib --upgrade --dry-run
 ```
 
-Previews can contact providers. For an offline summary, run `pegma status --offline`.
+Run `pegma outdated` for cached notices. `show` and `open` warn about known updates offline.
+Use `pegma update --papers` to install revisions. [Scheduled checks](guide/updates.md#schedule-checks-on-linux) are optional.
 
 ## Moving from 0.1.1
 
@@ -158,6 +160,7 @@ Use `pegma list -h` for a quick reminder or `pegma list --help` for details and 
 | [Import papers, books and code](guide/importing.md) | arXiv, proceedings, DOI, OpenReview, BibTeX, web pages and GitHub |
 | [Bibliographies and citation graphs](guide/citations.md) | Export references, choose citation versions and explore related papers |
 | [Synchronize machines](guide/sync.md) | Clone the store, build shelves, commit, pull and push |
+| [Keep papers and code current](guide/updates.md) | Discover revisions, review publication notices and schedule checks |
 | [Maintain a collection](guide/maintenance.md) | Check, update, merge, rename and prune |
 | [Catalogue format](catalogue.md) | Files and metadata Pegma reads and writes |
 

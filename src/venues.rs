@@ -5,7 +5,7 @@ use serde_yaml::Value;
 use std::{collections::BTreeMap, fs, path::Path};
 
 /// What one Semantic Scholar record says about publication.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Scholar {
     pub venue: Option<String>,
     pub short: Option<String>,
@@ -134,12 +134,40 @@ pub fn venues(root: &Path, c: &mut Value, dry: bool, ids: Vec<String>) -> Result
         return Ok(());
     }
     let arxiv_ids: Vec<String> = papers.iter().map(|(_, id)| id.clone()).collect();
-    let feed = arxiv::query(root, &arxiv_ids)?;
-    let from_arxiv = arxiv::publications(&feed)?;
-    let from_scholar = semantic_scholar(root, &arxiv_ids).unwrap_or_else(|error| {
-        eprintln!("Semantic Scholar unavailable ({error:#}); using arXiv metadata only. Set SEMANTIC_SCHOLAR_API_KEY if rate limited.");
-        BTreeMap::new()
-    });
+    // Reuse observations made by discovery before asking providers again.
+    let cached = crate::update::Cache::read(root)?;
+    let keys = papers
+        .iter()
+        .map(|(key, _)| key.clone())
+        .collect::<Vec<_>>();
+    let counts = crate::metrics::lookup(root, c, &keys, crate::metrics::Mode::Offline);
+    let mut from_arxiv = BTreeMap::new();
+    let mut from_scholar = BTreeMap::new();
+    let mut feeds = Vec::new();
+    let mut lookups = Vec::new();
+    for id in &arxiv_ids {
+        if let Some(entry) = cached.recent_publication(id) {
+            from_arxiv.insert(id.clone(), entry);
+        } else {
+            feeds.push(id.clone());
+        }
+        if let Some(entry) = counts.recent_publication(&format!("arXiv:{id}")) {
+            from_scholar.insert(id.clone(), entry.clone());
+        } else {
+            lookups.push(id.clone());
+        }
+    }
+    for chunk in feeds.chunks(50) {
+        from_arxiv.extend(arxiv::publications(&arxiv::query(root, chunk)?)?);
+    }
+    if !lookups.is_empty() {
+        match semantic_scholar(root, &lookups) {
+            Ok(found) => from_scholar.extend(found),
+            Err(error) => eprintln!(
+                "Semantic Scholar unavailable ({error:#}). Set SEMANTIC_SCHOLAR_API_KEY if rate limited."
+            ),
+        }
+    }
     // OpenReview states the venue exactly, for papers with an OpenReview page.
     let forum = |key: &str| -> Option<(String, String)> {
         map(&c["papers"][key]["sources"])

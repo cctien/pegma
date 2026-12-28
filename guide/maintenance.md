@@ -1,5 +1,7 @@
 # Maintain a collection
 
+For unified updates and scheduled checks, see [Keep papers and code current](updates.md).
+
 ## Collection status
 
 ```sh
@@ -7,10 +9,10 @@ pegma status
 pegma status --offline
 ```
 
-`status` lists code behind its upstream default branch, citations `bib --upgrade` can replace,
+`status` lists code whose pin differs from its tracked branch or tag, citations `bib --upgrade` can replace,
 arXiv PDFs without TeX source, papers without PDFs or linked code, preprints without a recorded venue,
 provisional IDs, `check` warnings, and uncommitted changes.
-It compares the store's pinned commits with upstream Git repositories eight at a time.
+It compares pinned commits with upstream targets using the shared Git request limit.
 `--offline` skips Git remotes. Use `update-papers --dry-run` to check paper providers.
 `pegma` with no command, inside a store or shelf, runs `pegma status --offline`.
 
