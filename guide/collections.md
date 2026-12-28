@@ -242,7 +242,10 @@ pegma completion zsh > ~/.local/share/zsh/completions/pegma.zsh  # source it aft
 ```
 
 For Bash, the example assumes `bash-completion` is installed. The same script works with ble.sh.
-If you installed the Bash script with 0.2.0, regenerate it to quote suggestions containing spaces on Bash 4.4 and newer.
+Regenerate older Bash scripts to pick up improved quoting on Bash 4.4 and newer.
+For example, completing `pegma list --venue IC` can insert `ICML\ 2024` as one argument,
+even if the current directory contains a folder named `ICML 2024`.
+Completing that folder after `-C` keeps its trailing slash.
 To try it for the current Bash session, run `source <(pegma completion bash)`.
 
 Completion looks for a collection in the current directory or its ancestors, then checks the configured `shelf_paths`.

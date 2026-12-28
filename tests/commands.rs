@@ -307,9 +307,60 @@ fn completion_prints_the_registration_script() {
     );
     let bash = f.ok(&["completion", "bash"]);
     assert!(bash.contains("_clap_complete_pegma()"));
-    assert!(bash.contains("compopt -o filenames"));
     assert!(f.ok(&["completion", "zsh"]).starts_with("#compdef pegma"));
     assert!(!f.run(&["completion", "tcsh"]).status.success());
+}
+
+#[test]
+fn bash_completion_distinguishes_literal_words_from_directories() {
+    let f = Fixture::new();
+    let script = f.ok(&["completion", "bash"]);
+    fs::write(f.root().join("bin/completion.bash"), script).unwrap();
+    fs::create_dir(f.root().join("ICML 2024")).unwrap();
+    fs::create_dir(f.root().join("a")).unwrap();
+    fs::write(
+        f.root().join("catalogue.yaml"),
+        "papers: {a: {title: Example, venue: ICML 2024}}",
+    )
+    .unwrap();
+    // Run the generated callback without a terminal. Record the options it
+    // requests from Readline or ble.sh in the same invocation.
+    let output = Command::new("bash")
+        .args(["--noprofile", "--norc", "-c", r#"
+set -e
+source bin/completion.bash
+compopt() { options+=" $*"; }
+check() {
+    local expected=$1 current=$2 options=
+    shift 2
+    local -a COMP_WORDS=(pegma "$@")
+    local COMP_CWORD=$(($#)) COMP_TYPE=9
+    _pegma_complete pegma "$current" "${COMP_WORDS[COMP_CWORD-1]}"
+    if [[ ${#COMPREPLY[@]} != 1 || ${COMPREPLY[0]} != "$expected" || $options == *filenames* ]]; then
+        declare -p COMP_WORDS COMPREPLY expected options >&2
+        exit 1
+    fi
+    if [[ $BLE_VERSION ]]; then
+        [[ $options == *ble/no-mark-directories* ]]
+    fi
+}
+BLE_VERSION=
+check a a open a
+check 'ICML\ 2024' IC list --venue IC
+check 'ICML\ 2024' 'ICML\ 2' list --venue 'ICML\ 2'
+check 'ICML 2024' IC list --venue '"IC'
+check 'ICML\ 2024/' IC -C IC
+BLE_VERSION=0.4
+check a a open a
+check 'ICML 2024' "'ICML 2'" list --venue "'ICML 2'"
+check 'ICML 2024/' IC -C IC
+"#])
+        .current_dir(f.root())
+        .env_remove("BASH_ENV")
+        .env_remove("PEGMA_STORE")
+        .env("XDG_CONFIG_HOME", f.root().join(".git/test-config"))
+        .output().unwrap();
+    assert!(output.status.success(), "{output:?}");
 }
 
 #[test]

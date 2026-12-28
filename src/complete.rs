@@ -21,33 +21,7 @@ pub fn registration(shell: &str) -> Result<()> {
     let mut out = Vec::new();
     shell.write_registration("COMPLETE", "pegma", "pegma", exe, &mut out)?;
     if bash {
-        // Readline leaves spaces unquoted by default. Enabling filename
-        // quoting for *every* candidate appends / to IDs matching directories.
-        // Bash 4.4 introduced function-local shell options and nosort.
-        out.extend_from_slice(
-            br#"
-if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
-    _pegma_complete() {
-        local -
-        set -f
-        _clap_complete_pegma "$@"
-        if [[ ${BLE_VERSION-} ]]; then
-            # ble.sh already quotes words. A catalogue ID can also name a directory.
-            compopt -o ble/no-mark-directories 2>/dev/null || :
-            return
-        fi
-        local value
-        for value in "${COMPREPLY[@]}"; do
-            if [[ $value == *[![:alnum:]_./:+,=@%-]* ]]; then
-                compopt -o filenames
-                break
-            fi
-        done
-    }
-    complete -o nospace -o bashdefault -o nosort -F _pegma_complete pegma
-fi
-"#,
-        );
+        out.extend_from_slice(include_bytes!("completion.bash"));
     }
     std::io::stdout().write_all(&out)?;
     Ok(())
