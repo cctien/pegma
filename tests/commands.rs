@@ -342,6 +342,21 @@ fn links_prints_the_work_title_and_distinct_browser_links() {
             "Paper A\n  arXiv           {arxiv}\n  NeurIPS 2017    {proceedings}\n  Google Scholar  {scholar}\n  Official code   {code}\n"
         )
     );
+    f.ok(&["open", "A"]);
+    f.ok(&["open", "A", "--arxiv"]);
+    f.ok(&["open", "A", "--arxiv", "2"]);
+    assert!(!f.run(&["open", "A", "--arxiv", "1"]).status.success());
+    assert!(!f.run(&["open", "A", "--arxiv", "0"]).status.success());
+    assert!(
+        !f.run(&["open", "A", "--versions", "--published"])
+            .status
+            .success()
+    );
+    let opened = f.opened();
+    assert_eq!(opened.len(), 3);
+    assert!(opened[0].ends_with("published.pdf"));
+    assert!(opened[1].ends_with("preprint.pdf"));
+    assert_eq!(opened[1], opened[2]);
     let shown = f.ok(&["show", "A"]);
     assert!(shown.contains("arXiv v2 · PDF"));
     let labelled = f.ok(&["links", "A"]);

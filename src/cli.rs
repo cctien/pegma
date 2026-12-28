@@ -372,7 +372,7 @@ pub(super) enum Action {
     },
     /// Open a paper's PDF, its code in $VISUAL, or its pages in the browser.
     #[command(
-        after_long_help = "Examples:\n  pegma open grit --code\n  pegma open pencil --published\n  pegma open grit --google-scholar"
+        after_long_help = "Examples:\n  pegma open grit --code\n  pegma open pencil --versions\n  pegma open grit --arxiv 2\n  pegma open pencil --published\n  pegma open grit --google-scholar"
     )]
     Open {
         /// Paper ID, method name, or text naming papers; omitted opens the picker.

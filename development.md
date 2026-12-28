@@ -132,7 +132,7 @@ Pull fast-forwards the store before rebuilding the selected shelves, and push pu
 
 | Area | Modules |
 | --- | --- |
-| Catalogue and storage | `catalogue`, `identity`, `documents`, `git`, `lfs`, `net` |
+| Catalogue and storage | `catalogue`, `identity`, `documents`, `policy`, `git`, `lfs`, `net` |
 | Import and metadata | `add`, `attach`, `arxiv`, `openreview`, `doi`, `dagstuhl`, `pmlr`, `books`, `web`, `scholar`, `metrics`, `venues` |
 | Paper files and records | `edit`, `infer_ids`, `merge`, `update`, `papers`, `source`, `html`, `rename`, `prune`, `bib`, `citations` |
 | Code | `repository`, `submodule`, `code`, `findcode` |

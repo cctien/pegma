@@ -192,7 +192,7 @@ fn run_arxiv(
                     &id,
                     revision.version,
                     &revision.entry,
-                    true,
+                    !crate::policy::get()?.updates.keep_revisions,
                 )?;
                 println!("{key}: installed arXiv v{}", revision.version);
             }
@@ -206,7 +206,7 @@ fn run_arxiv(
     complete
 }
 
-fn review_source(document: &Value) -> Option<String> {
+pub(crate) fn review_source(document: &Value) -> Option<String> {
     [
         document["source"].as_str(),
         document["landing_page"].as_str(),

@@ -37,14 +37,40 @@ fn display(value: &str) -> String {
         .collect()
 }
 
-/// Catalogued PDFs that `keep(paper id, paper, document)` accepts.
+/// Select one preferred PDF per matching work unless a version filter is explicit.
 fn pdf_candidates(
     root: &Path,
     catalogue: &Value,
-    keep: impl Fn(&str, &Value, &Value) -> Result<bool>,
+    what: &What,
+    keep: impl Fn(&str) -> bool,
 ) -> Result<Vec<Candidate>> {
     let mut result = Vec::new();
     for (id, paper) in map(&catalogue["papers"])? {
+        if !keep(text(id)?) {
+            continue;
+        }
+        let preferred =
+            if what.versions || what.published || what.openreview || what.arxiv.is_some() {
+                None
+            } else {
+                crate::documents::reading_pdf(paper)?
+            };
+        let revision = if let Some(requested) = what.arxiv {
+            Some(match requested {
+                Some(n) => n.get(),
+                None => seq(&paper["documents"])?
+                    .iter()
+                    .map(|d| crate::documents::arxiv(paper, d))
+                    .collect::<Result<Vec<_>>>()?
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r.version)
+                    .max()
+                    .unwrap_or(0),
+            })
+        } else {
+            None
+        };
         let methods = seq(&paper["methods"])?
             .iter()
             .map(text)
@@ -52,7 +78,20 @@ fn pdf_candidates(
             .join(" / ");
         for doc in seq(&paper["documents"])? {
             let path = text(&doc["path"])?;
-            if !path.to_ascii_lowercase().ends_with(".pdf") || !keep(text(id)?, paper, doc)? {
+            if !path.to_ascii_lowercase().ends_with(".pdf") {
+                continue;
+            }
+            let reference = crate::documents::arxiv(paper, doc)?;
+            let selected = if let Some(n) = revision {
+                reference.as_ref().and_then(|r| r.version) == Some(n)
+            } else if what.published {
+                reference.is_none()
+            } else if what.openreview {
+                crate::update::review_source(doc).is_some()
+            } else {
+                what.versions || preferred.is_some_and(|d| std::ptr::eq(d, doc))
+            };
+            if !selected {
                 continue;
             }
             ensure!(local(root, path)?.is_file(), "PDF is not a file: {path}");
@@ -64,7 +103,7 @@ fn pdf_candidates(
                     display(text(id)?),
                     display(&methods),
                     display(text(&paper["title"])?),
-                    display(text(&doc["version"])?),
+                    display(&crate::show::version_label(doc)?),
                     display(path),
                     if html.is_some() { " | HTML" } else { "" }
                 ),
@@ -264,9 +303,8 @@ pub(super) fn open(
             }
             None => None,
         };
-        let candidates = pdf_candidates(root, catalogue, |id, paper, doc| {
-            Ok(only.as_ref().is_none_or(|o| o.iter().any(|o| o == id))
-                && (!published || crate::documents::arxiv(paper, doc)?.is_none()))
+        let candidates = pdf_candidates(root, catalogue, &what, |id| {
+            only.as_ref().is_none_or(|o| o.iter().any(|o| o == id))
         })?;
         if candidates.is_empty() {
             eprintln!(
@@ -395,7 +433,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("paper with spaces.pdf"), "test").unwrap();
         let c: Value = serde_yaml::from_str(r#"{papers: {test: {title: 'A title', methods: [TEST], documents: [{path: 'paper with spaces.pdf', version: published}, {path: figures, version: source}]}, missing: {title: Other, methods: [], documents: []}}}"#).unwrap();
-        let entries = pdf_candidates(root.path(), &c, |_, _, _| Ok(true)).unwrap();
+        let entries = pdf_candidates(root.path(), &c, &What::default(), |_| true).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, "paper with spaces.pdf");
         assert!(entries[0].label.contains("A title"));

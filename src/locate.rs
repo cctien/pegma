@@ -10,7 +10,16 @@ use std::{io::Write, path::Path};
 /// What to open.
 #[derive(Args, Clone, Debug, Default)]
 pub struct What {
-    /// The paper's PDFs.
+    /// Choose among all local PDF versions.
+    #[arg(long, group = "what", conflicts_with = "web")]
+    pub versions: bool,
+    /// Open the newest local arXiv PDF or a specific revision number.
+    #[arg(long,group="what",conflicts_with="web",num_args=0..=1,value_name="N")]
+    pub arxiv: Option<Option<std::num::NonZeroU32>>,
+    /// Only local OpenReview PDFs.
+    #[arg(long, group = "what", conflicts_with = "web")]
+    pub openreview: bool,
+    /// The preferred PDF, even when HTML is configured.
     #[arg(long, group = "what")]
     pub pdf: bool,
     /// Only its published (non-arXiv) PDFs.
@@ -62,7 +71,12 @@ impl What {
                 ..
             } => Target::GoogleScholar,
             What { web: true, .. } => Target::Web,
-            What { pdf: true, .. } => Target::Pdf,
+            What { pdf: true, .. }
+            | What { versions: true, .. }
+            | What { arxiv: Some(_), .. }
+            | What {
+                openreview: true, ..
+            } => Target::Pdf,
             What {
                 published: true, ..
             } => Target::Published,

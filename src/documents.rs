@@ -60,9 +60,12 @@ pub fn is_published(paper: &Value, document: &Value) -> Result<bool> {
         && arxiv(paper, document)?.is_none())
 }
 
-/// The PDF to read a paper in: its last published (non-arXiv) PDF, else its
-/// newest arXiv revision.
+/// Prefer the last non-arXiv PDF or newest arXiv revision according to user preferences.
 pub fn reading_pdf(paper: &Value) -> Result<Option<&Value>> {
+    let prefer_arxiv = crate::policy::get()?.reading_version == crate::policy::Reading::Arxiv;
+    choose_pdf(paper, prefer_arxiv)
+}
+fn choose_pdf(paper: &Value, prefer_arxiv: bool) -> Result<Option<&Value>> {
     let mut published = None;
     let mut newest: Option<(u32, &Value)> = None;
     for document in crate::seq(&paper["documents"])? {
@@ -80,7 +83,12 @@ pub fn reading_pdf(paper: &Value) -> Result<Option<&Value>> {
             None => published = Some(document),
         }
     }
-    Ok(published.or(newest.map(|(_, d)| d)))
+    let newest = newest.map(|(_, d)| d);
+    Ok(if prefer_arxiv {
+        newest.or(published)
+    } else {
+        published.or(newest)
+    })
 }
 
 /// Replace path separators and reserved punctuation; collapse whitespace.

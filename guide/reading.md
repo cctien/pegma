@@ -183,8 +183,12 @@ Both `paths` and `links` exit with status 1 if the paper or requested target is 
 ### Open
 
 ```sh
-pegma open                    # pick any PDF
-pegma open pencil             # that paper's PDF; the picker only if it has several
+pegma open                    # pick a paper
+pegma open pencil             # preferred local PDF
+pegma open pencil --versions  # choose among all local PDFs
+pegma open grit --arxiv       # newest local arXiv PDF
+pegma open grit --arxiv 2     # local v2
+pegma open grit --openreview  # OpenReview copies
 pegma open pencil --published # published PDFs only
 pegma open grit --code        # the local code, in $VISUAL or $EDITOR
 pegma open grit --tex         # the TeX source's main file, in $VISUAL or $EDITOR
@@ -194,7 +198,12 @@ pegma open grit --web         # proceedings, DOI, OpenReview or arXiv page
 pegma open grit --code --web  # linked repositories on GitHub
 ```
 
-A PDF picker opens only when a choice remains, among the PDFs of every paper the term matches.
+By default the picker lists one PDF per paper. The last catalogued non-arXiv PDF wins,
+falling back to the highest local arXiv revision. The same preference applies to `grep --pdf`
+and the PDF fallback for `text`. To reverse the preference set `reading_version = "arxiv"`
+at the top level of `~/.config/pegma/config.toml`. This leaves the preferred citation unchanged.
+Use `--versions` for all copies or `--published` for non-arXiv copies.
+With an explicit term, a single matching PDF opens directly. No version selector downloads a missing file.
 PDFs whose revision has arXiv HTML are marked `HTML`, and Alt-H opens that page instead of the PDF.
 `--html` opens the newest revision's page.
 When none is recorded, it opens arXiv's page for the latest revision, which exists only if arXiv has converted it,

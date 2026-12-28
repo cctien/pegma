@@ -48,7 +48,9 @@ It checks recorded arXiv and OpenReview sources in batches. OpenReview uses the 
 [credentials](importing.md#openreview). A preview checks metadata and reports which PDFs need verification.
 It downloads no PDFs.
 
-Pegma keeps one current revision per source when an update installs a new PDF.
+By default Pegma keeps one current revision per source when an update installs a new PDF.
+To keep older arXiv versions alongside new ones set `keep_revisions = true` in the `[updates]` section
+of `~/.config/pegma/config.toml`. Explicit `prune-pdfs` still removes older revisions.
 An arXiv update replaces superseded PDFs and their source bundles and HTML, then installs the new revision's available assets.
 An updated OpenReview PDF replaces the copy from the same submission. Pegma compares PDF hashes before replacing it.
 A paper can keep its arXiv and OpenReview copies alongside other published editions.

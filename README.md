@@ -20,8 +20,21 @@ Install from crates.io with Cargo.
 cargo install --locked pegma
 ```
 
-From a source checkout, run `cargo install --locked --path .`.
-The online manual follows `main`. See the [0.2.0 guide](https://github.com/cctien/pegma/tree/v0.2.0#readme) for this release.
+For the released commands, see the [0.2.0 guide](https://github.com/cctien/pegma/tree/v0.2.0#readme).
+This README and the online manual follow the development branch and include unreleased features.
+
+### Install the development version
+
+With Git and rustup, install the current `main` branch from source.
+
+```sh
+git clone https://github.com/cctien/pegma.git
+cd pegma
+cargo +stable install --locked --path .
+```
+
+To update an existing checkout on `main`, run `git pull --ff-only` and repeat the install command.
+With a standalone stable Cargo installation, omit `+stable`.
 
 During 0.x, minor releases may introduce breaking changes to commands and file formats.
 
@@ -70,7 +83,8 @@ pegma open dong2023_pure_message_passing
 ```
 
 Use `show --full` for metadata, absolute paths, browser links and the abstract in one offline view.
-Run `pegma open` without a paper in a terminal to choose one interactively.
+Run `pegma open` to pick a paper. Add `--versions` to choose among all local copies.
+Use `pegma open grit --arxiv 2` for a specific saved revision.
 
 ### Check citations
 

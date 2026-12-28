@@ -188,7 +188,7 @@ pub fn render(
     Ok(out)
 }
 
-fn version_label(document: &Value) -> Result<String> {
+pub(crate) fn version_label(document: &Value) -> Result<String> {
     if document["version"].is_null()
         && let Some(version) = document["arxiv"]["version"].as_u64()
     {

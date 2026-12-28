@@ -38,6 +38,7 @@ mod papers;
 mod pdftext;
 mod picker;
 mod pmlr;
+mod policy;
 mod prune;
 mod publish;
 mod reading;
